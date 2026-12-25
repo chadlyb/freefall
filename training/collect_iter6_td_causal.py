@@ -36,14 +36,14 @@ MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\
 OUT_DIR = "v6_iter6_td"
 SNAP_DIR = os.path.join(OUT_DIR, "snaps")
 MANIFEST_OUT = os.path.join(OUT_DIR, "rollouts_iter6_td.txt")
-GNN10_BIN = os.path.join(WT_DIR, \"freefall_gnn_v10_iter6.bin\")
-POL4_BIN  = os.path.join(WT_DIR, \"freefall_policy_v10_4h.bin\")
+GNN10_BIN = os.path.join(WT_DIR, "freefall_gnn_v10_iter6.bin")
+POL4_BIN  = os.path.join(WT_DIR, "freefall_policy_v10_4h.bin")
 V5_MAN    = "v5_iter5_v5harvest/rollouts_iter5_v5harvest.txt"
 
-GNN92  = os.path.join(BIN_DIR, \"freefall_gnn_v9_2\")
-GNN10  = os.path.join(BIN_DIR, \"freefall_gnn_v10\")
-M_GNN8 = os.path.join(WT_DIR, \"freefall_gnn_v8_iter5.bin\")
-M_POL  = os.path.join(WT_DIR, \"freefall_policy_v9_2.bin\")
+GNN92  = os.path.join(BIN_DIR, "freefall_gnn_v9_2")
+GNN10  = os.path.join(BIN_DIR, "freefall_gnn_v10")
+M_GNN8 = os.path.join(WT_DIR, "freefall_gnn_v8_iter5.bin")
+M_POL  = os.path.join(WT_DIR, "freefall_policy_v9_2.bin")
 
 HARVEST = [
     ("./move33_fanout_peel_collapse_c11", ["--rounds", "6"]),

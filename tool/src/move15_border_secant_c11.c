@@ -373,6 +373,7 @@ static int verify_rebind_exact(const CNet *n, int v, int nk, const int *new_ins,
         for (int j = 0; j < n->k[x]; j++) {
             int w = n->ins[x*6+j], ex = 0;
             for (int r = 0; r < nc; r++) if (cut[r] == w) { ex = 1; break; }
+            for (int r = 0; r < ni; r++) if (internal[r] == w) { ex = 1; break; }
             if (!ex && nc < 16) cut[nc++] = w;
         }
     }
@@ -729,19 +730,43 @@ int main(int argc, char **argv) {
 
     int tot_15a = 0, tot_15b_del = 0, tot_15b_trim = 0, tot_13 = 0;
     for (int rd = 0; rd < rounds; rd++) {
-        GlobalHash gh; ghash_build(&gh, &net);
-        uint8_t *touched = (uint8_t *)calloc((size_t)(net.stab.count + 16), 1);
         int hits = 0;
-        for (int ti = 0; ti < net.n_topo; ti++) {
-            int u = net.topo[ti];
-            if (try_move15a_u(&net, touched, u, depth_mode)) { tot_15a++; hits++; continue; }
-            int d1 = 0, t1 = 0;
-            if (try_move15b_u(&net, &gh, touched, u, depth_mode, &d1, &t1)) { tot_15b_del += d1; tot_15b_trim += t1; hits++; continue; }
-            if (try_move13_v(&net, &gh, touched, u, depth_mode)) { tot_13++; hits++; continue; }
+        /* Sub-pass A: Move 15A (ODC-secant elimination) */
+        {
+            uint8_t *touched = (uint8_t *)calloc((size_t)(net.stab.count + 16), 1);
+            int ha = 0;
+            for (int ti = 0; ti < net.n_topo; ti++) {
+                if (try_move15a_u(&net, touched, net.topo[ti], depth_mode)) { tot_15a++; ha++; }
+            }
+            free(touched);
+            if (ha > 0) { hits += ha; cnet_rebuild(&net, NULL); }
         }
-        free(touched); free(gh.tab);
+        /* Sub-pass B: Move 15B (Cofactor secant projection + global CSE) */
+        {
+            GlobalHash gh; ghash_build(&gh, &net);
+            uint8_t *touched = (uint8_t *)calloc((size_t)(net.stab.count + 16), 1);
+            int hb = 0;
+            for (int ti = 0; ti < net.n_topo; ti++) {
+                int d1 = 0, t1 = 0;
+                if (try_move15b_u(&net, &gh, touched, net.topo[ti], depth_mode, &d1, &t1)) {
+                    tot_15b_del += d1; tot_15b_trim += t1; hb++;
+                }
+            }
+            free(touched); free(gh.tab);
+            if (hb > 0) { hits += hb; cnet_rebuild(&net, NULL); }
+        }
+        /* Sub-pass C: Move 13 (Crossing geodesic midpoint free bridge) */
+        {
+            GlobalHash gh; ghash_build(&gh, &net);
+            uint8_t *touched = (uint8_t *)calloc((size_t)(net.stab.count + 16), 1);
+            int hc = 0;
+            for (int ti = 0; ti < net.n_topo; ti++) {
+                if (try_move13_v(&net, &gh, touched, net.topo[ti], depth_mode)) { tot_13++; hc++; }
+            }
+            free(touched); free(gh.tab);
+            if (hc > 0) { hits += hc; cnet_rebuild(&net, NULL); }
+        }
         if (hits == 0) break;
-        cnet_rebuild(&net, NULL);
     }
     int e1 = 0, l1 = cnet_rebuild(&net, &e1), lev1 = net.max_lev;
     cnet_write_blif(&net, out_p);
