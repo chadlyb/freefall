@@ -1,4 +1,4 @@
-# Freefall — Milestone `v6.0` (Polynomial-Time Exact Algebra, Neural Potential Guidance & Equality Saturation for LUT-6 Networks)
+# Freefall — Escaping Local Minima in Large-Scale `LUT-6` Synthesis via Neural-Guided Neutral Moves and Exact Collapse (`v6.0`)
 
 > **19 Formally Certified `#1` EPFL 2027 Contest Records — `−27,899` LUT-6s below baseline (`−749` new certified LUT-6s across `14` tracks since `v5.0`), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
 

@@ -1,4 +1,4 @@
-# Freefall: Polynomial-Time Exact Algebra, Neural Potential Guidance, and Equality Saturation for Large LUT-6 Networks
+# Freefall: Escaping Local Minima in Large-Scale LUT-6 Synthesis via Neural-Guided Neutral Moves and Exact Collapse
 
 *(Draft Technical Writeup — Milestone `v6.0`)*
 
