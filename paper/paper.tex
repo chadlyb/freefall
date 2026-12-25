@@ -10,6 +10,7 @@
 \usepackage{xcolor}
 \usepackage{microtype}
 \usepackage{enumitem}
+\usepackage{placeins}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc,decorations.pathreplacing}
 
@@ -66,18 +67,18 @@ via Neural-Guided Neutral Moves and Exact Collapse}}\\[0.55em]
 \vspace{0.35em}
 
 \begin{abstract}
-We present \textbf{Freefall}, a polynomial-time system for optimizing large $6$-input Lookup Table (\texttt{LUT-6}) combinational logic networks ranging from $10^3$ to over $6.6\times 10^6$ gates. Standard \texttt{LUT-6} optimizers rapidly stall on \emph{jammed crystalline plateaus}: network states where nearly every gate has full $6$-input support and fanout $\mathrm{fo}\ge 3$, leaving zero immediate local LUT-reducing rewrites. \textbf{Freefall} breaks through these plateaus by factoring optimization into three clean widget classes: (1)~\textbf{Harvesters}---fast, exact $64$-bit algebraic collapse solvers (non-disjoint MFFC resynthesis, core-projected multi-output bridges, bipartite-coloring \texttt{SDC+ODC} decomposition, ATG border-rank secant perturbation, and anchored \texttt{\{XOR,AND,NOT,MUX\}} equality-saturation e-graphs) that pull any circuit straight to the floor of its local basin; (2)~\textbf{Moves}---neutral algebraic basis rotations ($\Delta\text{LUT}=0$) and controlled $+1$-LUT crystal fissions that slide across plateaus or hop small ridges; and (3)~\textbf{Metrics \& Neural Guidance}---a $66$-D dual-head $4$-GNN potential ensemble (\texttt{GNN-10.2}) paired with a $98$-D $4$-head causal targeting policy (\texttt{Policy-4H}, achieving $46.0\%$ Top-$10\%$ and $77.4\%$ Top-$20\%$ recall on $90{,}166$ strictly unseen validation nodes) that steers Moves toward sites where Harvesters trigger strictly deeper collapses. Across $15$ freshly synthesized EPFL benchmarks, Freefall cuts an average of \textbf{$-21.4\%$} LUT-6s beyond \texttt{Yosys} and \textbf{$-19.9\%$} beyond heavy Stock Berkeley \texttt{ABC} (up to \textbf{$-30.5\%$}, $100\%$ \texttt{cec -n} verified). Under a $5$-minute anytime budget on official $2026$ EPFL winning models---including SAT-exact \texttt{eSLIM} size champions and the $666{,}529$-LUT \texttt{sin\_depth} giant---Freefall strictly improves $12/12$ verified circuits (delivering $4.9\times$ the LUT reduction of Harvesters alone on SAT-exact plateaus and $-4{,}597$ LUTs at $10\text{L}$ on \texttt{sin\_depth\_2026}). On raw $>10\text{M}$-gate MtM netlists up to $6.66\text{M}$ LUT-6s, core C11 Harvesters sustain constant single-core linear throughput of $392\text{k}$–$459\text{k}$ LUTs/s. Across $19$ EPFL 2027 contest tracks, Freefall delivers \textbf{$-27{,}899$ certified \texttt{LUT-6}s} with \textbf{zero depth regressions} and $100\%$ Stock Berkeley \texttt{ABC} formal verification.
+We present \textbf{Freefall}, a polynomial-time system for optimizing large $6$-input Lookup Table (\texttt{LUT-6}) combinational logic networks ranging from $10^3$ to over $6.6\times 10^6$ gates. Standard \texttt{LUT-6} optimizers rapidly stall on \emph{jammed crystalline plateaus}: network states where nearly every gate has full $6$-input support and fanout $\mathrm{fo}\ge 3$, leaving zero immediate local LUT-reducing rewrites. \textbf{Freefall} breaks through these plateaus by factoring optimization into three clean widget classes: (1)~\textbf{Harvesters}---fast, exact $64$-bit algebraic collapse solvers that pull any circuit straight to the floor of its local basin, highlighted by novel \emph{Arithmetic Tensor Geometry (ATG)}-inspired border-rank ODC-secant perturbation (\texttt{Move~15}), zero-burn non-disjoint star MFFC resynthesis (\texttt{Move~25~v2b}), core-projected multi-output bridges (\texttt{Move~32~v3}), bipartite-coloring \texttt{SDC+ODC} decomposition (\texttt{Move~31~v2}), and original-\texttt{LUT-6}-anchored \texttt{\{XOR,AND,NOT,MUX\}} equality-saturation e-graphs (\texttt{T2.3b}); (2)~\textbf{Moves}---neutral algebraic basis rotations ($\Delta\text{LUT}=0$) and controlled $+1$-LUT crystal fissions (\texttt{Move~8}) that slide across plateaus or hop small ridges; and (3)~\textbf{Metrics \& Neural Guidance}---a $66$-D continuous node spectrum (incorporating Euclidean/Arithmetic Tensor Geometry CAT(0) frustration, Gromov hyperbolicity, and $2$-adic Walsh/border-rank features) feeding a dual-head $4$-GNN potential ensemble (\texttt{GNN-10.2}) and a $98$-D $4$-head causal targeting policy (\texttt{Policy-4H}, achieving $46.0\%$ Top-$10\%$ and $77.4\%$ Top-$20\%$ recall on $90{,}166$ strictly unseen validation nodes). Across $15$ freshly synthesized EPFL benchmarks, Freefall cuts an average of \textbf{$-21.4\%$} LUT-6s beyond default \texttt{Yosys~0.72} and \textbf{$-19.9\%$} beyond an aggressive multi-pass Stock Berkeley \texttt{ABC~1.01} area script (up to \textbf{$-30.5\%$}, $100\%$ \texttt{cec -n} verified). Under a $5$-minute anytime budget (a fixed $5$-minute wall-clock cap tracking the best verified circuit continuously) on official $2026$ EPFL winning models---including SAT-exact \texttt{eSLIM} size champions and the $666{,}529$-LUT \texttt{sin\_depth} giant---Freefall strictly improves $12/12$ verified circuits ($4.9\times$ the LUT reduction of Harvesters alone on SAT-exact plateaus, and $-4{,}597$ LUTs at $10\text{L}$ on \texttt{sin\_depth\_2026}). On raw $>10\text{M}$-gate MtM netlists up to $6.66\text{M}$ LUT-6s, core C11 Harvesters sustain $392\text{k}$–$459\text{k}$ LUTs/s on a single Apple M5 Max core. Across $19$ EPFL 2027 contest tracks, Freefall delivers \textbf{$-27{,}899$ certified \texttt{LUT-6}s} with \textbf{zero depth regressions} and $100\%$ Stock Berkeley \texttt{ABC} formal verification.
 \end{abstract}
 
 %==============================================================================
 \section{Introduction \& Intuitive Principle of Operation}
 %==============================================================================
 
-This section explains how \textbf{Freefall} works using only undergraduate computer science and discrete mathematics. Section~\ref{sec:formal} develops the formal definitions and theorems, Section~\ref{sec:widgets} provides an annotated catalog of every widget with prior-art attribution, and Section~\ref{sec:results} summarizes our verified empirical results.
+This section introduces \textbf{Freefall} informally with concrete intuition and a worked example. Section~\ref{sec:formal} develops the formal definitions and theorems, Section~\ref{sec:widgets} provides an annotated catalog of every widget with prior-art attribution, and Section~\ref{sec:results} presents our performance benchmarks, anytime trajectories, scaling measurements, and verified leaderboard.
 
 \subsection{What Is a \texttt{LUT-6} Network?}
 
-A combinational digital circuit computes a vector of Boolean functions $F:\{0,1\}^n \to \{0,1\}^m$ with no memory or feedback loops. On modern Field-Programmable Gate Arrays (FPGAs), circuits are built out of \textbf{$6$-input Lookup Tables (\texttt{LUT-6}s)}. A single \texttt{LUT-6} is simply a tiny truth table that takes up to $k \le 6$ input wires and outputs $1$ bit: because $2^6 = 64$, \emph{any} Boolean function of $6$ inputs fits completely inside a single $64$-bit unsigned integer (\texttt{uint64\_t}).
+A combinational digital circuit computes a vector of Boolean functions $F:\{0,1\}^n \to \{0,1\}^m$ with no memory or feedback loops. On most modern commercial Field-Programmable Gate Arrays (FPGAs), combinational logic is built out of \textbf{$6$-input Lookup Tables (\texttt{LUT-6}s)}. A single \texttt{LUT-6} is simply a tiny truth table that takes up to $k \le 6$ input wires and outputs $1$ bit: because $2^6 = 64$, \emph{any} Boolean function of $6$ inputs fits completely inside a single $64$-bit unsigned integer (\texttt{uint64\_t}).
 
 A \texttt{LUT-6} network is therefore a Directed Acyclic Graph (DAG) whose nodes are $64$-bit truth tables and whose edges are wires. Two metrics govern hardware cost:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
@@ -87,7 +88,7 @@ A \texttt{LUT-6} network is therefore a Directed Acyclic Graph (DAG) whose nodes
 
 \subsection{Why Greedy Optimizers Stall: The Jammed Crystal Plateau}
 
-Think of a large, heavily optimized \texttt{LUT-6} circuit like a tightly packed crystal or a completed jigsaw puzzle. Early in synthesis, standard tools such as Berkeley \texttt{ABC}~\cite{brayton2010abc} (\texttt{if -K 6}, \texttt{mfs2}, local rewriting) easily collapse redundant gates. Once those easy wins are gone, however, the DAG enters a \textbf{jammed crystalline phase}:
+Think of a large, heavily optimized \texttt{LUT-6} circuit like a tightly packed crystal or a completed jigsaw puzzle. Early in synthesis, standard tools such as Berkeley \texttt{ABC}~\cite{brayton2010abc} (\texttt{if -K 6}, \texttt{mfs2}, DAG-aware local rewriting~\cite{mishchenko2006dag}) easily collapse redundant gates. Once those easy wins are gone, however, the DAG enters a \textbf{jammed crystalline phase}:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
   \item \textbf{Pin saturation ($k = 6$):} Almost every LUT already uses all $6$ of its input pins, so no neighbor can absorb another wire without exceeding $6$ inputs.
   \item \textbf{Fanout locking ($\mathrm{fo} \ge 3$):} A typical internal wire feeds $3$ or more downstream LUTs. Eliminating that LUT would require simultaneously rewiring all three consumers, which almost never fits inside a single $6$-input window.
@@ -369,7 +370,7 @@ Freefall ships $18$ active production pure-C11 engines in \texttt{tool/src/} alo
 
   \item[\texttt{move27\_free\_catalyst\_mffc\_c11} \& \texttt{move28\_joint\_freecat\_c11} --- Single- \& Multi-Output Free-Catalyst Harvesters]
   \emph{Intuition:} Before paying for a brand-new helper LUT, scans wires that \emph{already exist} in the circuit nearby and asks: ``Can we borrow this existing wire for free as a catalyst to simplify our target cone?'' \texttt{Move~27} solves $1$-output cones; \texttt{Move~28} solves $\mathrm{fo} \in \{2,3,4\}$ cones jointly.
-  \emph{Prior Art:} Extends Boolean resubstitution~\cite{mishchenko2006dag,mishchenko2011scalable} and simulation-guided divisor mining~\cite{lee2022simulation} directly in native \texttt{LUT-6} truth-table space.
+  \emph{Prior Art:} Extends Boolean resubstitution~\cite{mishchenko2011scalable,amaru2018improvements} and simulation-guided divisor mining~\cite{lee2022simulation} directly in native \texttt{LUT-6} truth-table space.
 
   \item[\texttt{move29\_wide12\_tree\_mffc\_c11} --- Wide $12$-Leaf Tree MFFC Harvester]
   \emph{Intuition:} Reaches wider cones of up to $12$ boundary leaves ($4{,}096$-row truth tables) by factoring disjoint $64$-bit kernels across multi-branch trees.
@@ -393,7 +394,7 @@ Freefall ships $18$ active production pure-C11 engines in \texttt{tool/src/} alo
 
   \item[\texttt{move15\_border\_secant\_c11} --- ATG Border-Rank / ODC-Secant Perturbation \& Crossing Cut Harvester]
   \emph{Intuition:} Implements the zero-overhead secant move from Section~\ref{sec:example}: tests whether flipping a small error mask $u \mapsto u \oplus E$ lets an existing wire replace $u$ while $\mathrm{fo}\le 2$ parents absorb $E$ via ODC (strictly \texttt{arr}-safe in Depth mode), paired with $2$-hop parent-pair ODC pin-trimming and \texttt{Move~13} crossing midpoint cuts.
-  \emph{Prior Art:} Motivated by border-rank secants and Two-Error identities in OpenAI's \emph{Arithmetic Tensor Geometry}~\cite{openai2026atg} and \emph{Euclidean Tensor Geometry}~\cite{openai2026euclidean}, instantiated as exact local Boolean ODC perturbation.
+  \emph{Prior Art:} Motivated by border-rank secants and Two-Error identities in OpenAI's \emph{Arithmetic Tensor Geometry}~\cite{openai2026atg} and \emph{Euclidean Geometry in the Asymptotic Spectrum of Tensors} (ETG)~\cite{openai2026euclidean}, instantiated as exact local Boolean ODC perturbation.
 
   \item[\texttt{egraph\_lut6\_c11} --- Anchored \texttt{\{XOR,AND,NOT,MUX\}} Equality-Saturation E-Graph Harvester]
   \emph{Intuition:} Re-expresses a $8$–$45$-LUT convex window as an equality-saturation graph of \texttt{XOR}, \texttt{AND}, \texttt{NOT}, and \texttt{MUX} gates, simultaneously explores thousands of equivalent algebraic forms (including $\mathbb{F}_2$ ring-bridge rewrites between \texttt{MUX} and \texttt{XOR+AND}), and extracts the minimum-LUT shared $K=6$ cut cover anchored on the original \texttt{LUT-6} DAG so it never bloats.
@@ -471,18 +472,18 @@ Negative Results & \texttt{barrier\_gadget\_opt.py}, \texttt{mffc\_window\_resyn
 %==============================================================================
 
 To evaluate \textbf{Freefall} across realistic synthesis regimes---not only heavily iterated contest frontiers---we measure performance on four complementary axes:
-(1)~post-optimization of fresh outputs from off-the-shelf open-source synthesizers (Stock Berkeley \texttt{ABC}~\cite{brayton2010abc} and \texttt{Yosys}~\cite{wolf2013yosys});
-(2)~a strict \textbf{5-minute anytime budget} directly on last year's official merged $2026$ EPFL winning models~\cite{amaru2015epfl,reichl2024eslim} with timestamped trajectory logging;
-(3)~single-core $O(N)$ wall-clock scaling from $10^3$ up to $6.66\times 10^6$ LUT-6s on the raw $>10\text{M}$-gate EPFL MtM circuits; and
+(1)~post-optimization of fresh outputs from off-the-shelf open-source synthesizers (Stock Berkeley \texttt{ABC~1.01}, compiled Dec.~19, 2026~\cite{brayton2010abc}, and \texttt{Yosys~0.72+34}~\cite{wolf2013yosys});
+(2)~a strict \textbf{5-minute anytime budget} (tracking the best verified netlist continuously up to a $5$-minute wall-clock cap) directly on last year's official merged $2026$ EPFL winning models~\cite{amaru2015epfl,reichl2024eslim} with timestamped trajectory logging;
+(3)~single Apple M5 Max core $O(N)$ wall-clock scaling from $10^3$ up to $6.66\times 10^6$ LUT-6s on the raw $>10\text{M}$-gate EPFL MtM circuits; and
 (4)~our cumulative certified leaderboard across $19$ EPFL 2027 contest tracks.
 All experiments were run on an Apple M5 Max workstation ($18$ CPU cores, $128\text{ GB}$ unified memory) with every LUT-6 count and depth scored by Stock Berkeley \texttt{ABC} (\texttt{read\_blif <f>; \&get -m; \&ps}).
 
 \subsection{Off-the-Shelf Synthesizers: Stock Berkeley \texttt{ABC} \& \texttt{Yosys} vs.\ Freefall \texttt{v6.0}}
 
-We synthesize raw EPFL \texttt{arithmetic/} and \texttt{random\_control/} circuits from scratch using two standard open-source flows:
+We synthesize raw EPFL \texttt{arithmetic/} and \texttt{random\_control/} circuits from scratch using current (Dec.~2026 OSS CAD Suite) releases of two widely used open-source flows:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Stock Berkeley \texttt{ABC} (Heavy Area Script):} \texttt{resyn2; dch; if -K 6 -a; mfs2; resyn2; resyn2; if -K 6 -a; mfs2; lutpack} (with \texttt{resyn2} expanded explicitly as \texttt{b; rw; rf; b; rw; rwz; b; rfz; rwz; b}), plus a depth-oriented baseline (\texttt{resyn2; resyn2; if -K 6; mfs2}).
-  \item \textbf{\texttt{Yosys} Default \texttt{LUT-6} Flow:} \texttt{read\_verilog <v>; synth -flatten; abc -lut 6; opt\_clean}.
+  \item \textbf{Stock Berkeley \texttt{ABC~1.01} (Aggressive Multi-Pass Script):} \texttt{resyn2; dch; if -K 6 -a; mfs2; resyn2; resyn2; if -K 6 -a; mfs2; lutpack} for Size (with \texttt{resyn2} expanded explicitly as \texttt{b; rw; rf; b; rw; rwz; b; rfz; rwz; b}), and \texttt{resyn2; resyn2; if -K 6; mfs2} for Depth. This is substantially stronger than \texttt{ABC}'s single-pass default \texttt{if -K 6}, though lighter than hours-long custom \texttt{ABC} SAT-exact portfolios (\texttt{\&satlut}/\texttt{\&mfs}); we evaluate directly against such heavily iterated champions in Section~4.2.
+  \item \textbf{\texttt{Yosys~0.72+34} Default \texttt{LUT-6} Flow:} \texttt{read\_verilog <v>; synth -flatten; abc -lut 6; opt\_clean} (standard out-of-the-box Yosys LUT-6 synthesis without hand-tuned custom ABC scripts).
 \end{itemize}
 We then run Freefall's pure-C11 Harvester cascade (\texttt{--profile drain}) followed by full Freefall (\texttt{T2.3b} E-Graph + \texttt{GNN-10.2 + Policy-4H} Wave search), verifying \textbf{every single output} via monolithic Stock \texttt{ABC} \texttt{cec -n}. Table~\ref{tab:synths} reports the complete verified results.
 
@@ -681,13 +682,13 @@ Figure~\ref{fig:trajectory} plots the actual timestamped anytime optimization cu
 \label{fig:trajectory}
 \end{figure}
 
-\subsection{Single-Core Linear Scaling Through $6.66\text{M}$ \texttt{LUT-6}s (Raw MtM Benchmarks)}
+\subsection{Linear Scaling Through $6.66\text{M}$ \texttt{LUT-6}s on a Single Apple M5 Max Core}
 
-To verify Freefall's $O(N)$ scaling claim well beyond $557\text{k}$ gates, we timed our pure-C11 Harvesters on a \textbf{single CPU core} across four orders of magnitude, culminating in the three raw pre-minified $>10\text{M}$-gate EPFL \texttt{MtM} benchmarks mapped with Stock \texttt{ABC} \texttt{if -K 6} (\texttt{sixteen}: $4.48\text{M}$ LUTs, \texttt{twenty}: $5.93\text{M}$ LUTs, \texttt{twentythree}: $6.66\text{M}$ LUTs and $34.2\text{M}$ edges). Table~\ref{tab:scaling} shows the measured wall-clock time, throughput (LUTs/sec), and depth-preserving LUT reductions.
+To verify Freefall's $O(N)$ scaling claim well beyond $557\text{k}$ gates, we timed our pure-C11 Harvesters on a \textbf{single Apple M5 Max core} across four orders of magnitude, culminating in the three raw pre-minified $>10\text{M}$-gate EPFL \texttt{MtM} benchmarks mapped with Stock \texttt{ABC} \texttt{if -K 6} (\texttt{sixteen}: $4.48\text{M}$ LUTs, \texttt{twenty}: $5.93\text{M}$ LUTs, \texttt{twentythree}: $6.66\text{M}$ LUTs and $34.2\text{M}$ edges). Table~\ref{tab:scaling} shows the measured wall-clock time, throughput (LUTs/sec), and depth-preserving LUT reductions.
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Single-Core $O(N)$ Scaling \& Throughput from $1\text{k}$ to $6.66\text{M}$ \texttt{LUT-6}s} (strict $\Delta L = 0$). Fast algebraic Harvesters (\texttt{Move~33}, \texttt{Move~26~v2}, \texttt{Move~32~v3}) hold nearly constant throughput ($392\text{k}$–$459\text{k}$ LUTs/s) even at $6.66\text{M}$ LUT-6s ($34.2\text{M}$ edges). On $4.48\text{M}$-LUT \texttt{sixteen}, adding \texttt{Move~25~v2b} removes $-118{,}085$ LUTs ($-2.63\%$) in $4.75\text{ min}$ on one core.}
+\caption{\textbf{Single Apple M5 Max Core $O(N)$ Scaling \& Throughput from $1\text{k}$ to $6.66\text{M}$ \texttt{LUT-6}s} (strict $\Delta L = 0$). Fast algebraic Harvesters (\texttt{Move~33}, \texttt{Move~26~v2}, \texttt{Move~32~v3}) hold nearly constant throughput ($392\text{k}$–$459\text{k}$ LUTs/s) even at $6.66\text{M}$ LUT-6s ($34.2\text{M}$ edges). On $4.48\text{M}$-LUT \texttt{sixteen}, adding \texttt{Move~25~v2b} removes $-118{,}085$ LUTs ($-2.63\%$) in $4.75\text{ min}$ on a single Apple M5 Max core.}
 \label{tab:scaling}
 \footnotesize
 \setlength{\tabcolsep}{2.6pt}
@@ -753,7 +754,7 @@ Finally, we summarize our cumulative multi-stage campaign across $19$ EPFL 2027 
 \begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
   \item \textbf{Different circuits respond to different widget classes:} Giant shallow trees (\texttt{sixteen\_depth}, \texttt{twenty\_depth}, \texttt{twentythree\_depth}) yield thousands of LUTs to zero-burn non-disjoint star MFFC harvesting (\texttt{Move~25~v2b}); arithmetic dividers and square-rooters (\texttt{div\_depth}, \texttt{sqrt\_depth}) respond dramatically to algebraic rewriting (\texttt{T2.3b} E-Graph $-20$ LUTs on \texttt{div\_depth}, \texttt{Move~15} ODC-Secant $-70$ LUTs on \texttt{sqrt\_depth}); and deeply saturated dense benchmarks (\texttt{voter\_size}, \texttt{multiplier\_depth}, \texttt{hyp\_size}, \texttt{sin\_depth}) continue dropping under \texttt{GNN-10.2 + Policy-4H} ridge-walking, \texttt{Move~8} Fission, and Convex Hot-Window Surgery.
   \item \textbf{Role-conditioned causal targeting beats generic node importance:} Splitting the policy into $4$ move-conditioned heads over $98$-D $[\mathbf{x}_u, \bar{\mathbf{h}}_u]$ boosted strictly unseen Top-$10\%$ recall from $30.6\% \to 46.0\%$ ($4.60\times$ lift) and directly cracked tracks like \texttt{multiplier\_depth} ($4{,}653 \to 4{,}652$ @ $9\text{L}$) and \texttt{voter\_size} ($941 \to 936$ / $28\text{L}$) that had stalled under single-head policies.
-  \item \textbf{Linear scaling holds from $1\text{k}$ through $6.66\text{M}$ LUTs:} On \texttt{sin\_depth} ($557{,}527$–$666{,}529$ LUTs), \texttt{bwd}-first Convex Hot-Window Surgery extracts disjoint windows in $19\text{s}$, optimizes them in parallel in $\sim 25\text{s}$, and certifies diffs via AIMD GIA \texttt{\&cec} in $4$–$9\text{s}$; on $6.66\text{M}$-LUT \texttt{twentythree}, core C11 Harvesters sustain $392\text{k}$–$459\text{k}$ LUTs/s on one core.
+  \item \textbf{Linear scaling holds from $1\text{k}$ through $6.66\text{M}$ LUTs:} On \texttt{sin\_depth} ($557{,}527$–$666{,}529$ LUTs), \texttt{bwd}-first Convex Hot-Window Surgery extracts disjoint windows in $19\text{s}$, optimizes them in parallel in $\sim 25\text{s}$, and certifies diffs via AIMD GIA \texttt{\&cec} in $4$–$9\text{s}$; on $6.66\text{M}$-LUT \texttt{twentythree}, core C11 Harvesters sustain $392\text{k}$–$459\text{k}$ LUTs/s on a single Apple M5 Max core.
 \end{enumerate}
 
 \subsection{Verification, Testing \& Reproducibility}
@@ -769,6 +770,7 @@ Every result in Tables~\ref{tab:synths}, \ref{tab:winners2026}, and \ref{tab:res
 Pre-trained weights ($404\text{ KB}$ in \texttt{weights/}) are checked into the repository so \texttt{tool/freefall.py} runs immediately without retraining; \texttt{training/} provides the exact zero-leakage scripts and split manifests (\texttt{training/splits.json}) to retrain from scratch.
 
 %==============================================================================
+\FloatBarrier
 {\small
 \begin{thebibliography}{99}
 
@@ -899,13 +901,13 @@ Available: \url{https://github.com/openai/math/tree/main/preprints/Arithmetic-te
 
 \bibitem{reichl2024eslim}
 F.-X.~Reichl, F.~Slivovsky, and S.~Szeider,
-``eSLIM: Circuit Minimization with SAT Based Local Improvement,''
+``eSLIM: Circuit Minimization with SAT-Based Local Improvement,''
 in \emph{Proc.\ 27th Int.\ Conf.\ Theory and Applications of Satisfiability Testing (SAT)}, LIPIcs, vol.~305, 2024, pp.~23:1--23:14.
 
 \bibitem{ruiz2025alphatensorq}
 F.~J.~R.~Ruiz, T.~Laakkonen, J.~Bausch, M.~Balog, M.~Barekatain, F.~J.~H.~Heras, A.~Novikov, N.~Fitzpatrick, B.~Romera-Paredes, J.~van~de~Wetering, A.~Fawzi, K.~Meichanetzidis, and P.~Kohli,
 ``Quantum Circuit Optimization with AlphaTensor,''
-\emph{Nature Machine Intelligence}, vol.~7, pp.~374--385, 2025.
+\emph{Nature Machine Intelligence}, vol.~7, no.~3, pp.~374--385, Mar.~2025.
 
 \bibitem{schmitt2018satlut}
 B.~Schmitt, A.~Mishchenko, and R.~Brayton,
@@ -920,7 +922,7 @@ Boston, MA: Kluwer Academic Publishers, 2001.
 \bibitem{silver2016alphago}
 D.~Silver \emph{et al.},
 ``Mastering the Game of Go with Deep Neural Networks and Tree Search,''
-\emph{Nature}, vol.~529, pp.~484--489, Jan.~2016.
+\emph{Nature}, vol.~529, no.~7587, pp.~484--489, Jan.~2016.
 
 \bibitem{silver2017alphazero}
 D.~Silver \emph{et al.},
@@ -935,10 +937,10 @@ R.~S.~Sutton,
 \bibitem{willsey2021egg}
 M.~Willsey, C.~Nandi, Y.~R.~Wang, O.~Flatt, Z.~Tatlock, and P.~Panchekha,
 ``\texttt{egg}: Fast and Extensible Equality Saturation,''
-\emph{Proc.\ ACM Program.\ Lang.\ (POPL)}, vol.~5, art.~23, pp.~1--29, Jan.~2021.
+\emph{Proc.\ ACM Program.\ Lang.}, vol.~5, no.~POPL, art.~23, pp.~23:1--23:29, Jan.~2021.
 
 \bibitem{wolf2013yosys}
-C.~Wolf, J.~Glaser, and J.~Kepler,
+C.~Wolf and J.~Glaser,
 ``Yosys---A Free Verilog Synthesis Suite,''
 in \emph{Proc.\ 21st Austrian Workshop on Microelectronics (Austrochip)}, Oct.~2013.
 Available: \url{https://yosyshq.net/yosys/}

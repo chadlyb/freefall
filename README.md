@@ -86,9 +86,9 @@ Every netlist in `results/certified_records/` matches its exact Stock Berkeley A
 
 ## 4. Performance, 5-Minute Anytime Trajectories & Scaling (Summary from `paper/paper.pdf`)
 
-- **Off-the-Shelf Synthesizers (`18/18` Stock `ABC cec -n PASS`):** On freshly synthesized EPFL circuits, Freefall `v6.0` reduces LUT-6 count by an average of **−21.4%** beyond **`Yosys`** (`synth -flatten; abc -lut 6; opt_clean`, `5/5` benchmarks) and **−19.9%** beyond heavy **Stock Berkeley `ABC`** (`resyn2; dch; if -K 6 -a; mfs2; resyn2×2; if -K 6 -a; mfs2; lutpack`, `9/9` Size benchmarks; **−30.5%** on `voter`, **−26.0%** on `sqrt`, **−24.1%** on `square`) in `13s–6.5 min`.
+- **Off-the-Shelf Synthesizers (`18/18` Stock `ABC cec -n PASS`):** On freshly synthesized EPFL circuits, Freefall `v6.0` reduces LUT-6 count by an average of **−21.4%** beyond **`Yosys 0.72+34`** (`synth -flatten; abc -lut 6; opt_clean`, `5/5` benchmarks) and **−19.9%** beyond heavy **Stock Berkeley `ABC 1.01`** (`resyn2; dch; if -K 6 -a; mfs2; resyn2×2; if -K 6 -a; mfs2; lutpack`, `9/9` Size benchmarks; **−30.5%** on `voter`, **−26.0%** on `sqrt`, **−24.1%** on `square`) in `13s–6.5 min`.
 - **Official `2026` EPFL Winning Models (5-Minute Budget, `12/12` Verified):** On SAT-exact `eSLIM` `2026` Size champions, exact Harvesters alone nearly stall (`−16` LUTs across 8 tracks), whereas adding `GNN-10.2 + Policy-4H + Move 8` Fission unlocks **`−78` LUTs (`4.9×`)** and `−230` levels (`100% cec -n PASS`). On the `666,529`-LUT `sin_depth_2026` giant, Freefall removes **`−4,597` LUT-6s at `10L`** in `6.1 min` (`&cec PASS`).
-- **Single-Core $O(N)$ Scaling Through `6.66M` LUT-6s:** On the raw `>10M`-gate EPFL MtM `if -K 6` netlists (`sixteen` `4.48M`, `twenty` `5.93M`, `twentythree` `6.66M` LUTs / `34.2M` edges), fast C11 Harvesters (`Move 33`, `Move 26 v2`, `Move 32 v3`) sustain constant **`392k–459k LUTs/s`** on one core (`−118,085` LUTs in `4.75 min` on `4.48M`-LUT `sixteen`).
+- **Single Apple M5 Max Core $O(N)$ Scaling Through `6.66M` LUT-6s:** On the raw `>10M`-gate EPFL MtM `if -K 6` netlists (`sixteen` `4.48M`, `twenty` `5.93M`, `twentythree` `6.66M` LUTs / `34.2M` edges), fast C11 Harvesters (`Move 33`, `Move 26 v2`, `Move 32 v3`) sustain constant **`392k–459k LUTs/s`** on a single Apple M5 Max core (`−118,085` LUTs in `4.75 min` on `4.48M`-LUT `sixteen`).
 
 ## 5. Highlights in `v6.0`
 
