@@ -1,5 +1,5 @@
 /*
- * alphalut_value_c11.c — Track #1: AlphaGo-Style Additive GNN Value Network V_theta(G)
+ * freefall_value_c11.c — Track #1: AlphaGo-Style Additive GNN Value Network V_theta(G)
  *
  * Formalizes a LEARNED AGGREGATE CONTINUOUS POTENTIAL:
  *     V_theta(G) = sum_{u in U} v_theta(phi_GNN(u))
@@ -652,7 +652,7 @@ int main(int argc, char **argv) {
         Snap snaps[256]; int n_snaps = 0;
         double t0 = wall_sec();
         if (from_manifest) {
-            printf("=== ALPHALUT VALUE NETWORK: TRAINING FROM FULL-PIPELINE MANIFEST %s ===\n", argv[2]);
+            printf("=== FREEFALL VALUE NETWORK: TRAINING FROM FULL-PIPELINE MANIFEST %s ===\n", argv[2]);
             FILE *mf_in = fopen(argv[2], "r");
             if (!mf_in) { fprintf(stderr, "Cannot open manifest %s\n", argv[2]); return 1; }
             int bid, lb, la; char fpath[512];
@@ -666,7 +666,7 @@ int main(int argc, char **argv) {
             }
             fclose(mf_in);
         } else {
-        printf("=== ALPHALUT VALUE NETWORK: ZERO-CHURN OUTCOME-SUPERVISED ROLLOUT COLLECTOR ===\n");
+        printf("=== FREEFALL VALUE NETWORK: ZERO-CHURN OUTCOME-SUPERVISED ROLLOUT COLLECTOR ===\n");
         for (int fi = 5; fi < argc; fi++) {
             const char *src = argv[fi];
             int base_id = fi - 5;

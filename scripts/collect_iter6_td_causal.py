@@ -16,14 +16,14 @@ collect_iter6_td_causal.py — Carbon Pillar 1.1 & 1.2 Full Self-Play Data Pipel
          Head 3 (Rebind)       : parent roots whose inputs changed or feed C_drain
        with weight 1.0 on M_play ∩ Ball_2(C_drain) and 0.35 on Ball_1(C_drain) \ M_play!
 4. Trains:
-     - `gnn_v3/alphalut_gnn_v10_iter6.bin` (66-D + m_out_max + TD(gamma) + post_edge + zero-leak Val)
-     - `gnn_v3/alphalut_policy_v10_4h.bin` (98-D [feat, h1_mean] -> 32 -> 4 role-conditioned heads!)
+     - `models/freefall_gnn_v10_iter6.bin` (66-D + m_out_max + TD(gamma) + post_edge + zero-leak Val)
+     - `models/freefall_policy_v10_4h.bin` (98-D [feat, h1_mean] -> 32 -> 4 role-conditioned heads!)
 """
 import os, sys, re, time, glob, shutil, subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, "/Users/agent/atg_lab/poly_lut_lab/round12_alphalut")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import certify_hyp_fast as chf
 
 ABC = "/Users/agent/oss-cad-suite/bin/yosys-abc"
@@ -33,14 +33,14 @@ MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\
 OUT_DIR = "v6_iter6_td"
 SNAP_DIR = os.path.join(OUT_DIR, "snaps")
 MANIFEST_OUT = os.path.join(OUT_DIR, "rollouts_iter6_td.txt")
-GNN10_BIN = "gnn_v3/alphalut_gnn_v10_iter6.bin"
-POL4_BIN  = "gnn_v3/alphalut_policy_v10_4h.bin"
+GNN10_BIN = "models/freefall_gnn_v10_iter6.bin"
+POL4_BIN  = "models/freefall_policy_v10_4h.bin"
 V5_MAN    = "v5_iter5_v5harvest/rollouts_iter5_v5harvest.txt"
 
-GNN92  = "./alphalut_gnn_v9_2"
-GNN10  = "./alphalut_gnn_v10"
-M_GNN8 = "gnn_v3/alphalut_gnn_v8_iter5.bin"
-M_POL  = "gnn_v3/alphalut_policy_v9_2.bin"
+GNN92  = "bin/freefall_gnn_v9_2"
+GNN10  = "bin/freefall_gnn_v10"
+M_GNN8 = "models/freefall_gnn_v8_iter5.bin"
+M_POL  = "models/freefall_policy_v9_2.bin"
 
 HARVEST = [
     ("./move33_fanout_peel_collapse_c11", ["--rounds", "6"]),
@@ -274,7 +274,7 @@ def main():
     print(f"[ITER-6 DATA] Wrote {len(v5_rows)} v5 + {len(all_rows)} new TD snaps = {len(v5_rows)+len(all_rows)} total ({len(all_causal)} causal collapses) in {time.time()-t0:.1f}s", flush=True)
 
     # 1. Train Carbon-Complete GNN-10.2 (66-D + m_out_max + TD(gamma) + post_edge + zero-leak grouped val!)
-    print("=== TRAINING ALPHALUT GNN-10.2 (Iter-6 TD) ===", flush=True)
+    print("=== TRAINING FREEFALL GNN-10.2 (Iter-6 TD) ===", flush=True)
     subprocess.run([GNN10, "--train-manifest", MANIFEST_OUT, GNN10_BIN, "--epochs", "120"], check=True)
 
     # 2. Extract 98-D [feat[u], h1_mean[u]] embeddings on ALL causal-collapse snapshots + v5 harvest snaps

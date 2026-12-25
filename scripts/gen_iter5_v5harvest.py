@@ -8,8 +8,8 @@ gen_iter5_v5harvest.py — Gen-8 & Gen-7 Iter-5 Self-Play Dataset Re-Harvest + R
 2. Generates 48 fresh v5.0 self-play snapshots from our brand-new v5.0 frontiers
    (voter_size 953, sixteen_size 9987, twenty_size 9679, twentythree_size 9719,
     log2_depth 10608, square_depth 2909) and labels them with post-v5.0 exact harvest!
-3. Trains `gnn_v3/alphalut_gnn_v8_iter5.bin` (60-D Anthropic+ATG+ETG) and
-   `gnn_v3/alphalut_gnn_v7_iter5.bin` (54-D) with --epochs 160!
+3. Trains `models/freefall_gnn_v8_iter5.bin` (60-D Anthropic+ATG+ETG) and
+   `models/freefall_gnn_v7_iter5.bin` (54-D) with --epochs 160!
 """
 import os, re, time, shutil, subprocess
 from collections import defaultdict
@@ -64,8 +64,8 @@ def gen_fresh_rollout(gid, name, mode, inp, r_idx, temp, seed):
     is_depth = (mode == "depth")
     outp = os.path.join(OUTDIR, f"v5roll_g{gid}_{name}_r{r_idx}.blif")
     dflag = ["--depth"] if is_depth else []
-    binp = "./alphalut_gnn_v8" if (r_idx % 2 == 0) else "./alphalut_gnn_v7"
-    modp = "gnn_v3/alphalut_gnn_v8_iter4.bin" if (r_idx % 2 == 0) else "gnn_v3/alphalut_gnn_v7_iter4.bin"
+    binp = "bin/freefall_gnn_v8" if (r_idx % 2 == 0) else "bin/freefall_gnn_v7"
+    modp = "models/freefall_gnn_v8_iter4.bin" if (r_idx % 2 == 0) else "models/freefall_gnn_v7_iter4.bin"
     try:
         subprocess.run([binp, "--play", modp, inp, outp, "--rounds", "5", "--sa-temp", f"{temp:.2f}", "--seed", str(seed)] + dflag,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
@@ -124,10 +124,10 @@ def main():
     tot_pairs = sum(sum(1 for i in range(len(v)) for j in range(i+1, len(v)) if abs(v[i]-v[j]) >= 1) for v in by_g.values())
     print(f"=== ITER-5 DATASET READY: {len(out_rows)} snaps, {tot_pairs} pairs in {time.time()-t0:.1f}s -> {manifest} ===", flush=True)
 
-    print("=== TRAINING Gen-8 60-D Iter-5 -> gnn_v3/alphalut_gnn_v8_iter5.bin ===", flush=True)
-    subprocess.run(["./alphalut_gnn_v8", "--train-manifest", manifest, "gnn_v3/alphalut_gnn_v8_iter5.bin", "--epochs", "160"], check=True)
-    print("=== TRAINING Gen-7 54-D Iter-5 -> gnn_v3/alphalut_gnn_v7_iter5.bin ===", flush=True)
-    subprocess.run(["./alphalut_gnn_v7", "--train-manifest", manifest, "gnn_v3/alphalut_gnn_v7_iter5.bin", "--epochs", "160"], check=True)
+    print("=== TRAINING Gen-8 60-D Iter-5 -> models/freefall_gnn_v8_iter5.bin ===", flush=True)
+    subprocess.run(["bin/freefall_gnn_v8", "--train-manifest", manifest, "models/freefall_gnn_v8_iter5.bin", "--epochs", "160"], check=True)
+    print("=== TRAINING Gen-7 54-D Iter-5 -> models/freefall_gnn_v7_iter5.bin ===", flush=True)
+    subprocess.run(["bin/freefall_gnn_v7", "--train-manifest", manifest, "models/freefall_gnn_v7_iter5.bin", "--epochs", "160"], check=True)
     print(f"=== ITER-5 TRAINING COMPLETE ({time.time()-t0:.1f}s) ===", flush=True)
 
 if __name__ == "__main__":

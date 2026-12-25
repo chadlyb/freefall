@@ -1,8 +1,8 @@
 /*
- * alphalut_gnn_v3.c — Generation-3 AlphaLUT: 2-Hop Bidirectional Message-Passing GNN
+ * freefall_gnn_v3.c — Generation-3 Freefall: 2-Hop Bidirectional Message-Passing GNN
  *                      3-Model Ensemble Value Network + All 4 Exact Legal Move Families
  *
- * Breakthrough Upgrades over Gen-1 (alphalut_value_c11.c):
+ * Breakthrough Upgrades over Gen-1 (freefall_value_c11.c):
  *   1. 24-D Rich Node Features (up from 16-D):
  *      - Self Info-Theoretic (12): H, H*(1-H), sumInf/6, psiInf/6, minInf, TC/3, SpEnt/6, SpDeg/6,
  *                                  sqrt(fo)/3, k/6, is_fo1, is_fo2
@@ -2707,7 +2707,7 @@ int main(int argc, char **argv) {
         }
         fclose(mf);
         int n_dep_s = 0; for(int i=0;i<n_snaps;i++) if(snaps[i].is_depth) n_dep_s++;
-        printf("=== ALPHALUT GEN-10.2 (Carbon-Complete): 66-D MFFC/PEEL/CORE + m_out_max + TD(gamma) + z_pre (E=%d, NF=%d, D=%d | Size=%d Depth=%d) ===\n",
+        printf("=== FREEFALL GEN-10.2 (Carbon-Complete): 66-D MFFC/PEEL/CORE + m_out_max + TD(gamma) + z_pre (E=%d, NF=%d, D=%d | Size=%d Depth=%d) ===\n",
                N_ENS, NF, GD, n_snaps - n_dep_s, n_dep_s);
         printf("Loaded %d graph snapshots from %s (%.2fs)\n", n_snaps, man_p, wall_sec()-t0);
 
@@ -3245,7 +3245,7 @@ int main(int argc, char **argv) {
             }
         }
         cnet_write_blif(&net, out_p);
-        printf("[AlphaLUT-GNNv10.2 T=%.2f f=%.2f%s%s] LUT %d->%d (d=%+d) Edge %d->%d (d=%+d) Lev %d->%d | V %+.1f->%+.1f (dV=%+.1f) | peel=%d br3=%d fis=%d fo1=%d diam=%d sib=%d 2to1=%d coll=%d | %.2fs\n",
+        printf("[Freefall-GNNv10.2 T=%.2f f=%.2f%s%s] LUT %d->%d (d=%+d) Edge %d->%d (d=%+d) Lev %d->%d | V %+.1f->%+.1f (dV=%+.1f) | peel=%d br3=%d fis=%d fo1=%d diam=%d sib=%d 2to1=%d coll=%d | %.2fs\n",
                sa_T, target_frac, pol4 ? " +POL4H" : (pol ? " +POL" : ""), net.has_bounds ? " +BND" : "",
                l0, l1, l1-l0, e0, e1, e1-e0, lev0, net.max_lev, V0, V1, V1-V0, tm5, tm6, tm8, tm1, tm2, tm3, tm4, tcol, wall_sec()-t0);
         cnet_free(&net);

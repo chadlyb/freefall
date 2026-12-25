@@ -18,10 +18,10 @@ PATCH = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/scripts/patch_preserve_b
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
-GNN8   = "./alphalut_gnn_v8"
-M_GNN8 = "gnn_v3/alphalut_gnn_v8_iter5.bin" if os.path.exists("gnn_v3/alphalut_gnn_v8_iter5.bin") else "gnn_v3/alphalut_gnn_v8_iter4.bin"
-GNN7   = "./alphalut_gnn_v7"
-M_GNN7 = "gnn_v3/alphalut_gnn_v7_iter5.bin" if os.path.exists("gnn_v3/alphalut_gnn_v7_iter5.bin") else "gnn_v3/alphalut_gnn_v7_iter4.bin"
+GNN8   = "bin/freefall_gnn_v8"
+M_GNN8 = "models/freefall_gnn_v8_iter5.bin" if os.path.exists("models/freefall_gnn_v8_iter5.bin") else "models/freefall_gnn_v8_iter4.bin"
+GNN7   = "bin/freefall_gnn_v7"
+M_GNN7 = "models/freefall_gnn_v7_iter5.bin" if os.path.exists("models/freefall_gnn_v7_iter5.bin") else "models/freefall_gnn_v7_iter4.bin"
 
 M20V3  = "./move20_v3_catalyst_c11"
 M22    = "./move22_global_kernel_hash_c11"
@@ -39,7 +39,7 @@ M33    = "./move33_fanout_peel_collapse_c11"
 M34    = "./move34_triple_index_joint_c11"
 M17    = "./move17_pencil_multiout_c11"
 LBV7   = "./level_breaker_v7_c11"
-V4C11  = "./alphalut_v4_c11"
+V4C11  = "bin/freefall_v4_c11"
 
 def abc_stats(path):
     try:

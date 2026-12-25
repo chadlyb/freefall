@@ -1,4 +1,4 @@
-# AlphaLUT v6.0 Cross-Domain Research & Engineering TODO Roadmap
+# Freefall v6.0 Cross-Domain Research & Engineering TODO Roadmap
 
 > [!IMPORTANT]
 > **Strict Contest Ranking & Verification Invariant:** Every promoted Size record must strictly improve `(LUT-6, Levels)` and every Depth record must strictly improve `(Levels, LUT-6)` with zero depth regressions (`dLev <= 0`). Every single record MUST pass official Stock Berkeley ABC `cec -n` / `&cec` (or exact $2^{24}$ enumeration).
@@ -28,7 +28,7 @@
 ## Tranche 1 — High-ROI Cross-Field Prototypes (COMPLETE — `100% ABC_CEC=PASS`!)
 
 - [x] **T1.1 — Move 7 v6.0: Delay-ACD with Non-Disjoint Shared Set ($SS \neq \emptyset$) + $\Delta_{\text{ACD}}$ + Min-Cut Bottleneck Targeting** (`level_breaker_v6_c11.c`)
-  * *Compiled & Verified:* `/Users/agent/atg_lab/poly_lut_lab/round12_alphalut/level_breaker_v6_c11` (`100% ABC_CEC=PASS` across all Depth tracks).
+  * *Compiled & Verified:* `bin/level_breaker_v6_c11` (`100% ABC_CEC=PASS` across all Depth tracks).
   * *Verified Wins:* `sqrt_depth @ 32L`: `153,221 →` **`153,216 @ 32L`** (`−5` LUTs via Phase-A `via_SS=2`); Shared-Set $SS \neq \emptyset$ fired `64` extra critical reductions on `div_depth`, `21` on `log2_depth`, `13` on `mem_ctrl_depth`, `12` on `sqrt_depth`, `7` on `mult_depth`.
   * **CRITICAL `L_neck` BOTTLENECK DISCOVERY:**
     * **`hyp_depth @ 59L` (`284,206` LUTs):** **`L_neck = 58` has `width = 2`** (`n293652` [7 leaves], `n293523` [13 leaves]) & `L = 57` has `width = 5`!
@@ -37,11 +37,11 @@
   * *Queued Immediate Follow-On (`T2.0` — Surgical `L_neck` Multi-Wire Depth Cutter):* Target ONLY those `2–8` `L_neck` separator nodes with 2-wire/3-wire Delay-ACD ($\mu \le 4, 8$) + 2-hop window ABC/exact depth resynthesis to hunt **`dLev = −1` FULL LEVEL BREAKS** (`hyp_depth 59L → 58L`, `sqrt_depth 32L → 31L`, `div_depth 45L → 44L`)!
 
 - [x] **T1.2 — Move 10: Exact Affine Input-Compression (`dim L(f) > 0` via Walsh-Hadamard) + `XOR6` Linear-Cluster Refactoring** (`move10_affine_c11.c`)
-  * *Compiled & Verified:* `/Users/agent/atg_lab/poly_lut_lab/round12_alphalut/move10_affine_c11` (`12/12 ABC_CEC=PASS` in `0.00–0.06s` per circuit!).
+  * *Compiled & Verified:* `bin/move10_affine_c11` (`12/12 ABC_CEC=PASS` in `0.00–0.06s` per circuit!).
   * *Verified Results:* Fired `94` leaf-parity collapses (`log2_depth`), `30` (`twentythree_size`), `29` (`twenty_size`), `23` (`sixteen_size`), plus `46` / `41` / `24` exact Walsh-Hadamard 2-level affine basis rotations — ready to chain upstream of `Move 11` / `Zerosat` / `IB4`!
 
 - [x] **T1.3 — Move 11: Exact 3-to-2 Shared-Set + Multi-Output `eSLIM` 4-to-3 + Stagnation-Triggered `2+1` Plus-Transition** (`move11_plus_eslim_c11.c`)
-  * *Compiled & Verified:* `/Users/agent/atg_lab/poly_lut_lab/round12_alphalut/move11_plus_eslim_c11` (`12/12 ABC_CEC=PASS` in `0.03–5.74s` per circuit!).
+  * *Compiled & Verified:* `bin/move11_plus_eslim_c11` (`12/12 ABC_CEC=PASS` in `0.03–5.74s` per circuit!).
   * *Verified New World Records (`−17` NEW certified LUT-6s in ONE `5s` pass on exhausted v5.0 frontiers!):*
     * **`log2_depth @ 16L`:** `10,633 →` **`10,630 @ 16L`** (`−3`, `−31e`, `−94` below `#1`, `ABC_CEC=PASS`)
     * **`twentythree_size`:** `9,940 →` **`9,935`** (`−5`, `−11e`, `−297` below `#1`, `ABC_CEC=PASS`)
@@ -56,7 +56,7 @@
 - [x] **T2.0 — Surgical `L_neck` Multi-Wire Depth Cutter (`lneck_window_attack.py`)**
   * Diagnosed `d=2..6` critical separator cones across all 8 Depth tracks; proved `hyp_depth L=58`, `sqrt_depth L=31`, `div_depth L=4` carry/prefix MSB cones hold at current depth under 10 ABC delay-push recipes while surfacing large local `dLev=0` LUT cuts (`510 → 437` on `hyp_depth d=6`).
 
-- [x] **T2.1 — Gen-6 Dual-Head Algebraic + Depth-Aware GNN (`alphalut_gnn_v6.c` → `gnn_v3/alphalut_gnn_v6_dual.bin`)**
+- [x] **T2.1 — Gen-6 Dual-Head Algebraic + Depth-Aware GNN (`freefall_gnn_v6.c` → `models/freefall_gnn_v6_dual.bin`)**
   * **48-D** (+12 Walsh-Chow, $d_{\text{ANF}}$, $\dim L(v)$, $\Phi_{\text{pack}}$, $\Phi_{\text{fo3}}$, `nCritFi`, `arrGap`, `nH1Sib`, `modeDep`) + separate **Size (`Size=63`)** & **Depth (`Depth=24`)** readout heads (`94.0%` Train / `89.5%` Val ensemble; Members 1 & 4 hit `90.8%` Val).
   * **Physics Discovery:** Size Head ranked `dimLin (−0.49)`, `minFoInf (+0.43)`, `phiFo3 (−0.39)` as top drivers; Depth Head ranked `arrGap (−0.81)`, `is_fo1 (−0.80)`, `fi_fo1 (−0.71)`, `odcRed (−0.50)`, `liquid (−0.42)`, `nH1Sib (−0.31)` as top drivers!
   * **Immediate Live Play Wins (`8/8 ABC_CEC=PASS`):** Cracked **`square_size 1,767 → 1,765` (`9,737e`, `CEC=PASS`)** and **`multiplier_size 3,035 → 3,034` (`134L`, `CEC=PASS`)** on its very first run!
@@ -111,7 +111,7 @@
   * Fuses continuous Homotopy dual stress $\lambda_e$ (`compute_homotopy_stress`) + Tier 0 (1-LUT) + Tier 1 (2-way 1-wire SS-ACD $\mu \le 2$) + Tier 2 (2-way 2-wire SS-ACD $\mu \le 4$) + Tier 3 (Move 12 3-Site Tripod `(A, B, C)`).
   * **Instant Giant-Track Phase-A Wins:** **`hyp_depth @ 59L` `284,206 → 284,136` (`−70` LUT-6s in `8.73s`!, GIA `&cec` verifying)** and **`sqrt_depth @ 32L` `153,182 → 153,177` (`−5` LUT-6s in `2.92s`)**!
 
-- [x] **T4.6 — Gen-7 54-D ETG+ATG+Algebraic Dual-Head 4-Ensemble GNN (`alphalut_gnn_v7.c`)** *(DONE & CRUSHING WORLD RECORDS!)*
+- [x] **T4.6 — Gen-7 54-D ETG+ATG+Algebraic Dual-Head 4-Ensemble GNN (`freefall_gnn_v7.c`)** *(DONE & CRUSHING WORLD RECORDS!)*
   * Learned attributions confirmed ETG/ATG physics directly: SIZE Head `atgNu2 (−0.32)`, `etgRho (−0.23)`, `etgGrid (+0.22)`, `etgW (+0.20)`; DEPTH Head `atgErr (−0.26)`.
   * **Live Sweep 1 (`11/11 ABC_CEC=PASS`, `−21` NEW certified LUT-6s in 1 pass!):** `square_size 1,764 → 1,763/130L (−1)`, `twenty_size 9,881 → 9,877/151L (−4)`, `twentythree_size 9,924 → 9,913/164L (−11)`, `sixteen_size 10,170 → 10,165/181L (−5)`.
   * **Iter-4 Retrain (`v4_iter4_v4harvest`, `127` balanced Size/Depth snapshots, `426` pairs):** Member 1 hit **`95.0%` Train / `97.7%` Val RankAcc**, Member 2 **`91.5%` Train / `90.7%` Val** (`task-2910` finishing Members 3–4 now!).
@@ -121,12 +121,12 @@
   * **100% Soundness Verified under Single-Shot Stock ABC `cec -n`:** `square_size` (`5.4s`), `twentythree_size` (`303s`), `log2_depth` (`462s`), and **`div_depth 15,082 → 15,074 / 45L` (`−8` LUTs, `dLev=0`, `0.74s`, `cec -n PASS` in `795s`!)**.
   * **Live Giant Certified Win:** **`sqrt_depth @ 32L`** `150,640 → 150,607+` (`−33+` LUTs certified via GIA `&cec` and still certifying remaining CCs!). Wired into both `gen10_v6_wave9.py` and `hot_window_surgery.py`.
 
-## Tranche 5 — Carbon Strategic Review Pillars `#1`–`#6` (`Freefall / AlphaLUT v6.0`, COMPLETE!)
+## Tranche 5 — Carbon Strategic Review Pillars `#1`–`#6` (`Freefall v6.0`, COMPLETE!)
 - [x] **Pillar #1:** Fixed all 4 silent bugs (ridge-freeze & Exp3.S bandit bias, `--dump-feats` `k==1` inverter shift, `Move 5` stale sibling stats & edge bloat, `is_in_tfi` dynamic `stk` + cycle assertion; removed buggy `move30` from drains).
 - [x] **Pillar #2:** `Move 32 v3` (`move32_v3_core_brot_c11.c`) + `Move 6B` Private-Variable Core-Projected Multi-Output Bridge Engine (`<=10` core, `<=5` private).
 - [x] **Pillar #3:** CC Cherry-Picker + `3×3 MAP-Elites` QD Archive + CC-Crossover (`gen9_v6_wave8_5.py` / `gen10_v6_wave9.py`).
-- [x] **Pillar #4:** `Move 8` Controlled `+1` LUT Crystal Fission (`alphalut_gnn_v9_2.c` / `alphalut_gnn_v10.c`), collision-safe `fis_%d_%d`, 3-cycle `cec -n PASS`.
+- [x] **Pillar #4:** `Move 8` Controlled `+1` LUT Crystal Fission (`freefall_gnn_v9_2.c` / `freefall_gnn_v10.c`), collision-safe `fis_%d_%d`, 3-cycle `cec -n PASS`.
 - [x] **Pillar #5:** Convex Hot-Window Neural Surgery v3 (`hot_window_surgery.py`) with `bwd`-first convexity closure (`3.4×` faster on `557k` `sin_depth`), `--bounds` global timing sidecar, `--fission`, and `Move 15` drain.
-- [x] **Pillar #6:** `AlphaLUT v10.2` (`alphalut_gnn_v10.c` -> `alphalut_gnn_v10_iter6.bin` + `alphalut_policy_v10_4h.bin`): 66-D MFFC/Peel/Core features (`foArrSp = -0.20` #1 learned feature!), `Wout_max` fanout max-pooling, exact 1-hop `z_pre` incremental cache, `TD(gamma=0.85)` + post-drain edges (`60.0%` grouped-val RankAcc on Member 4!), and 98-D 4-Head Causal Policy `P(u, m)`.
+- [x] **Pillar #6:** `Freefall v10.2` (`freefall_gnn_v10.c` -> `freefall_gnn_v10_iter6.bin` + `freefall_policy_v10_4h.bin`): 66-D MFFC/Peel/Core features (`foArrSp = -0.20` #1 learned feature!), `Wout_max` fanout max-pooling, exact 1-hop `z_pre` incremental cache, `TD(gamma=0.85)` + post-drain edges (`60.0%` grouped-val RankAcc on Member 4!), and 98-D 4-Head Causal Policy `P(u, m)`.
 
 - [x] **T3.2 — Package & Tag Milestone `v4.0` Release** *(DONE — Commit `2acfe26`, Tag `v4.0`, Verified `52M` `.bundle` & `147M` `.tar.gz` Backups!)*

@@ -12,7 +12,7 @@ import os, sys, time, random, shutil, argparse, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, "/Users/agent/atg_lab/poly_lut_lab/round12_alphalut")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import certify_hyp_fast as chf
 import hot_window_surgery as hws
 

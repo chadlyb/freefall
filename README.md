@@ -46,10 +46,10 @@ Every netlist in `netlists/certified_records/` matches its exact Stock Berkeley 
 
 ## 2. What's New in Milestone `v6.0` (48 Pure-C11 Binaries in `bin/`)
 
-### A. Neural Potential `GNN-10.2` & 98-D 4-Head Causal Policy `Policy-4H` (`src/alphalut_gnn_v10.c`)
+### A. Neural Potential `GNN-10.2` & 98-D 4-Head Causal Policy `Policy-4H` (`src/freefall_gnn_v10.c`)
 - **66-D MFFC / Peel / Core Features + `Wout_max` Fanout Max-Pooling:** Added `mffcSz, minFoFr, maxFoFr, peelFrc, sibCore, foArrSp` (`foArrSp = −0.20` emerged as the `#1` strongest learned weight!) + exact argmax backprop through `Wout_max` + exact 1-hop `z_pre` incremental cache (`add_1hop_zpre_delta`) + `--bounds` global timing sidecar.
-- **Iter-6 `TD(gamma=0.85)` Training (`models/alphalut_gnn_v10_iter6.bin`):** `335` rollout snapshots (`977` pairs with post-drain edge tiebreakers, strict zero-leak circuit-grouped validation; Member 4 reached `60.0%` unseen grouped-val RankAcc).
-- **98-D 4-Head Causal Policy `P(u, m)` (`models/alphalut_policy_v10_4h.bin`):** Trained on `480,050` nodes (`90,166` strictly unseen validation nodes) over `[feat[u], h1_mean[u]]`:
+- **Iter-6 `TD(gamma=0.85)` Training (`models/freefall_gnn_v10_iter6.bin`):** `335` rollout snapshots (`977` pairs with post-drain edge tiebreakers, strict zero-leak circuit-grouped validation; Member 4 reached `60.0%` unseen grouped-val RankAcc).
+- **98-D 4-Head Causal Policy `P(u, m)` (`models/freefall_policy_v10_4h.bin`):** Trained on `480,050` nodes (`90,166` strictly unseen validation nodes) over `[feat[u], h1_mean[u]]`:
   - `Head 0 (Peel/Fission)`: **`44.3%` Top-10% (`4.43×` lift), `74.8%` Top-20% Recall**
   - `Head 1 (Bridge/Diamond)`: **`46.0%` Top-10% (`4.60×` lift), `77.4%` Top-20% Recall**
   - `Head 2 (Ash-fo1)`: **`39.1%` Top-10% (`3.91×` lift), `76.4%` Top-20% Recall**
@@ -78,4 +78,4 @@ make clean && make -j4
 ./scripts/audit_milestone.sh
 ```
 
-See [WRITEUP.md](WRITEUP.md), [docs/alphalut_move_audit_v5.md](docs/alphalut_move_audit_v5.md), and [docs/alphalut_v6_roadmap_todo.md](docs/alphalut_v6_roadmap_todo.md) for full theory, move audits, and research logs.
+See [WRITEUP.md](WRITEUP.md), [docs/freefall_move_audit_v5.md](docs/freefall_move_audit_v5.md), and [docs/freefall_v6_roadmap_todo.md](docs/freefall_v6_roadmap_todo.md) for full theory, move audits, and research logs.

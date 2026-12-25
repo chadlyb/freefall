@@ -1,4 +1,4 @@
-# AlphaLUT Move Audit & Unified Architecture (`v5.0 -> v6.0`)
+# Freefall Move Audit & Unified Architecture (`v5.0 -> v6.0`)
 
 > [!IMPORTANT]
 > **Purpose:** Complete audit of all 44 pure-C11 engines built across Rounds 1–12 (`milestone_v1` through `Move 34`), classifying what to **Keep (Core)**, **Keep (Secondary)**, **Supersede**, or **Retire**, and mapping how **GNN-guided targeting** unifies our neutral moves (`fo==1..4`) with our exact algebraic reducers into one cohesive AlphaGo-style loop.
@@ -52,8 +52,8 @@
 
 | Engine | Role / Mechanism | Tier / Status | Verified Impact Highlights |
 | :--- | :--- | :--- | :--- |
-| **`alphalut_gnn_v8` (`iter5`)** | 60-D Dual-Head 4-GNN Value Ensemble (ETG+ATG+Attribution) + inner SA (`N1–N3` neutral moves) | **KEEP — Core Neural S++** | `91.0%` Train / `86.4%` Val (Member 4 `93.2%`); drives `Wave 6/7` (`voter 941`, `sixteen 9,958`, `twenty 9,635`, `twentythree 9,657`, `square 1,757`) |
-| **`alphalut_gnn_v7` (`iter5`)** | 54-D Dual-Head 4-GNN Value Ensemble (diverse architectural partner to `v8`) | **KEEP — Core Neural S++** | `88.6%` Train / `87.4%` Val; scored `7` of `10` wins on `voter_size 953 -> 941`! |
+| **`freefall_gnn_v8` (`iter5`)** | 60-D Dual-Head 4-GNN Value Ensemble (ETG+ATG+Attribution) + inner SA (`N1–N3` neutral moves) | **KEEP — Core Neural S++** | `91.0%` Train / `86.4%` Val (Member 4 `93.2%`); drives `Wave 6/7` (`voter 941`, `sixteen 9,958`, `twenty 9,635`, `twentythree 9,657`, `square 1,757`) |
+| **`freefall_gnn_v7` (`iter5`)** | 54-D Dual-Head 4-GNN Value Ensemble (diverse architectural partner to `v8`) | **KEEP — Core Neural S++** | `88.6%` Train / `87.4%` Val; scored `7` of `10` wins on `voter_size 953 -> 941`! |
 
 ### D. Superseded or Retired Legacy Engines (`24` files -> Archive / Exclude from `v5.0` Production Build)
 
@@ -68,7 +68,7 @@
 | `move24_unabsorb`, `move24_v2_unabsorb` | Strictly subsumed by **`move33_fanout_peel_collapse_c11`** (Case 2a = full unabsorb) |
 | `move31_is_acd_sdc_odc_c11`, `move32_bridge_rot_cse_c11` | Strictly upgraded to **`move31_v2`** & **`move32_v2`** |
 | `level_breaker_c11`, `level_breaker_v6_c11`, `move12_tripod_c11`, `move18_vsbr_port_spec`, `move19_ttn_radix3` | Unified & superseded by **`level_breaker_v7_c11`** |
-| `alphalut_gnn_v3..v6`, `plateau_pump_v2`, `ib4_multigauge_c11` | Superseded by **`alphalut_gnn_v7` + `alphalut_gnn_v8` (`iter5`)** |
+| `freefall_gnn_v3..v6`, `plateau_pump_v2`, `ib4_multigauge_c11` | Superseded by **`freefall_gnn_v7` + `freefall_gnn_v8` (`iter5`)** |
 
 ---
 
@@ -111,7 +111,7 @@ flowchart TD
 
 ### Three Concrete Architectural Upgrades This Audit Unlocks Next
 
-1. **Upgrade 1 — GNN-Guided Crystal-Melting (`alphalut_gnn_v9` = `v8` + `N4/N5` under $\Delta V$):**
+1. **Upgrade 1 — GNN-Guided Crystal-Melting (`freefall_gnn_v9` = `v8` + `N4/N5` under $\Delta V$):**
    - Fold **`Move 33 --neutral` (Partial Fanout-Peeling on `fo ∈ {2,3,4}`)** and **`Move 32 v2 --rotate` (`fo ∈ {2,3,4}` Bridge Rotation)** directly into the GNN play loop, gated by the **exact same cached local $\Delta V$ + inner SA temperature $T$**.
    - Why this is huge: `GNN-8`'s Size Head already gives negative (good) weight to `is_fo1 (−0.32)`, `fi_fo1 (−0.24)`, `dimLin (−0.44)`, `atgNu2 (−0.31)` and positive (bad) weight to `is_fo3 (+0.13)` — so it will *selectively* peel `fo == 3` crystals right where peeling creates harvestable `fo == 1/2` cones, without bloating edges everywhere else!
 2. **Upgrade 2 — Per-Node Target Prioritization / Policy Head $P(u)$:**

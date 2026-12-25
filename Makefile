@@ -38,16 +38,16 @@ ALL_BINS = \
 	bin/move34_triple_index_joint_c11 \
 	bin/egraph_lut6_c11 \
 	bin/etg_cat0_c11 \
-	bin/alphalut_value_c11 \
-	bin/alphalut_gnn_v3 \
-	bin/alphalut_gnn_v4 \
-	bin/alphalut_gnn_v5 \
-	bin/alphalut_gnn_v6 \
-	bin/alphalut_gnn_v7 \
-	bin/alphalut_gnn_v8 \
-	bin/alphalut_gnn_v9 \
-	bin/alphalut_gnn_v9_2 \
-	bin/alphalut_gnn_v10 \
+	bin/freefall_value_c11 \
+	bin/freefall_gnn_v3 \
+	bin/freefall_gnn_v4 \
+	bin/freefall_gnn_v5 \
+	bin/freefall_gnn_v6 \
+	bin/freefall_gnn_v7 \
+	bin/freefall_gnn_v8 \
+	bin/freefall_gnn_v9 \
+	bin/freefall_gnn_v9_2 \
+	bin/freefall_gnn_v10 \
 	bin/exp1_potential_forensics \
 	bin/gamified_lut_rl \
 	bin/diff_cegar_c11

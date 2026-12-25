@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-gen9_v6_wave8_5.py — AlphaLUT v6.1 WAVE 8.5:
+gen9_v6_wave8_5.py — Freefall v6.1 WAVE 8.5:
   GNN-9.1 (UCB sigma_V + Move 5B + Move 6B Core-Proj + Cycle-Proof stk)
   + Move 32 v3 (Core-Projected Multi-Output Bridge Engine)
   + CC Cherry-Picker (salvages dLUT < 0 CCs from net-uphill rollouts!)
@@ -11,7 +11,7 @@ import os, sys, re, math, time, glob, shutil, random, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, "/Users/agent/atg_lab/poly_lut_lab/round12_alphalut")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import certify_hyp_fast as chf
 
 ABC   = "/Users/agent/oss-cad-suite/bin/yosys-abc"
@@ -19,12 +19,12 @@ PATCH = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/scripts/patch_preserve_b
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
-GNN9   = "./alphalut_gnn_v9"
-GNN92  = "./alphalut_gnn_v9_2"
-GNN7   = "./alphalut_gnn_v7"
-M_GNN8 = "gnn_v3/alphalut_gnn_v8_iter5.bin"
-M_GNN7 = "gnn_v3/alphalut_gnn_v7_iter5.bin"
-M_POL  = "gnn_v3/alphalut_policy_v9_2.bin" if os.path.exists("gnn_v3/alphalut_policy_v9_2.bin") else "gnn_v3/alphalut_policy_v9.bin"
+GNN9   = "bin/freefall_gnn_v9"
+GNN92  = "bin/freefall_gnn_v9_2"
+GNN7   = "bin/freefall_gnn_v7"
+M_GNN8 = "models/freefall_gnn_v8_iter5.bin"
+M_GNN7 = "models/freefall_gnn_v7_iter5.bin"
+M_POL  = "models/freefall_policy_v9_2.bin" if os.path.exists("models/freefall_policy_v9_2.bin") else "models/freefall_policy_v9.bin"
 
 M20V3  = "./move20_v3_catalyst_c11"
 M25V2B = "./move25_v2b_nd_mffc_c11"
@@ -539,7 +539,7 @@ def main():
     cert_dir = os.path.join(work_dir, "certified_wins")
     os.makedirs(cert_dir, exist_ok=True)
     has_pol = os.path.exists(M_POL)
-    print(f"=== WAVE 8.5 (AlphaLUT v6.1): GNN9.1+UCB+Move6B + Move32v3 + CC-Pick + MAP-Elites (Policy={'YES' if has_pol else 'NO'}, workers={workers}) ===", flush=True)
+    print(f"=== WAVE 8.5 (Freefall v6.1): GNN9.1+UCB+Move6B + Move32v3 + CC-Pick + MAP-Elites (Policy={'YES' if has_pol else 'NO'}, workers={workers}) ===", flush=True)
 
     M_DIR = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/netlists/certified_records"
     def gl(pat): return sorted(glob.glob(pat))

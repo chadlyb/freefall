@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-alphalut_mcts_v3.py — Generation-3 AlphaLUT Diverse Multi-Step Tree Search
+freefall_mcts_v3.py — Generation-3 Freefall Diverse Multi-Step Tree Search
 Combines:
-  - Gen-3 2-Hop Bidirectional GNN 3-Model Ensemble (alphalut_gnn_v3)
+  - Gen-3 2-Hop Bidirectional GNN 3-Model Ensemble (freefall_gnn_v3)
   - Gen-2 4-Move Exact Plateau Engine (plateau_pump_v2: fo=1, fo=2 diamond, sib 1-pin, 2-to-1)
   - Global Exact 2-to-1 & 3-to-1 Bitwuzla Pin Compressor (nlb_pincomp_c11)
   - Full 5-Pillar Collapse (zerosat_c11_v2 + nlb_cmi_c11 + ib4_multigauge_c11 + zerosat_c11_v2)
@@ -15,11 +15,11 @@ from concurrent.futures import ThreadPoolExecutor
 LAB = "/Users/agent/atg_lab/poly_lut_lab"
 M1 = f"{LAB}/milestone_v1"
 BIN = f"{M1}/bin"
-R12 = f"{LAB}/round12_alphalut"
+R12 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ABC = "/Users/agent/oss-cad-suite/bin/yosys-abc"
 PATCH = f"{M1}/scripts/patch_preserve_blif.py"
 
-GNN3 = f"{R12}/alphalut_gnn_v3"
+GNN3 = f"{R12}/bin/freefall_gnn_v3"
 PUMP2 = f"{R12}/plateau_pump_v2"
 MOVE5 = f"{R12}/move5_deep_c11"
 PINCOMP = f"{R12}/nlb_pincomp_c11"
@@ -143,7 +143,7 @@ def run_target(spec, model_bin, out_root, threads=2):
     cur_m = best_m
     use_k25 = (best_m[0] <= 5000)
 
-    lines = [f"\n=== [ALPHALUT-MCTS-V3 {name}] mode={mode} | REF={base_m[0]}/{base_m[2]}L ({base_m[1]}e) | START={best_m[0]}/{best_m[2]}L ({best_m[1]}e) ==="]
+    lines = [f"\n=== [FREEFALL-MCTS-V3 {name}] mode={mode} | REF={base_m[0]}/{base_m[2]}L ({base_m[1]}e) | START={best_m[0]}/{best_m[2]}L ({best_m[1]}e) ==="]
 
     # Phase 0: Immediate Global PinComp + Collapse check on start netlist
     p0 = full_collapse(cur, f"{wdir}/p0", mode, threads=threads, use_pincomp=True, use_k25=use_k25)
@@ -309,7 +309,7 @@ if __name__ == "__main__":
         want = set(args.targets.split(","))
         ALL_SPECS = [s for s in ALL_SPECS if s[0] in want]
     ALL_SPECS = [s for s in ALL_SPECS if os.path.exists(s[2]) and os.path.exists(s[3])]
-    print(f"Launching AlphaLUT-MCTS-V3 on {len(ALL_SPECS)} targets ({args.workers}w x {args.threads}t)...", flush=True)
+    print(f"Launching Freefall-MCTS-V3 on {len(ALL_SPECS)} targets ({args.workers}w x {args.threads}t)...", flush=True)
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
         list(ex.map(lambda sp: run_target(sp, args.model, args.out_dir, args.threads), ALL_SPECS))
-    print("\n=== ALL ALPHALUT-MCTS-V3 TARGETS COMPLETE ===", flush=True)
+    print("\n=== ALL FREEFALL-MCTS-V3 TARGETS COMPLETE ===", flush=True)

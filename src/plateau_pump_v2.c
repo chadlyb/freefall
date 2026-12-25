@@ -1,5 +1,5 @@
 /*
- * plateau_pump_v2.c — Generation-2 Expanded Legal Move Engine for AlphaLUT (Pure C11)
+ * plateau_pump_v2.c — Generation-2 Expanded Legal Move Engine for Freefall (Pure C11)
  *
  * Adds THREE brand-new 100% formally exact iso-LUT (dLUT <= 0, dLev <= 0) move families
  * specifically targeting shared-heavy arithmetic DAGs (where 96-97% of LUTs have fo >= 2!):

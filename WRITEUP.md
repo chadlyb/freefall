@@ -47,10 +47,10 @@ After standard exact rewriting (`mfs2`, `if -K 6`, local 2-to-1 / 3-to-2 MFFC co
 
 ### 2.2 Neural Potential `GNN-10.2` & 4-Head Causal Policy `Policy-4H`
 
-- **66-D Node Feature Representation (`alphalut_gnn_v10.c`):** Combines Shannon/care-set entropy, boolean influence & spectral Walsh-Hadamard/ANF algebraic invariants, reconvergent ODC/SDC reducibility, ETG CAT(0) Weiszfeld frustration & Gromov hyperbolicity, ATG 2-adic valuation, and 6 structural crystal-peeling features (`mffcSz, minFoFr, maxFoFr, peelFrc, sibCore, foArrSp`).
+- **66-D Node Feature Representation (`freefall_gnn_v10.c`):** Combines Shannon/care-set entropy, boolean influence & spectral Walsh-Hadamard/ANF algebraic invariants, reconvergent ODC/SDC reducibility, ETG CAT(0) Weiszfeld frustration & Gromov hyperbolicity, ATG 2-adic valuation, and 6 structural crystal-peeling features (`mffcSz, minFoFr, maxFoFr, peelFrc, sibCore, foArrSp`).
 - **Dual-Head 4-GNN Ensemble (`Wout_max` + Exact 1-Hop `z_pre` Cache):** Message passing incorporates explicit fanout max-pooling (`Wout_max` with exact argmax backprop) to detect critical-path / high-fanout bottlenecks, plus an incremental 1-hop adjoint cache (`add_1hop_zpre_delta`) that eliminates 1-hop `dV` scoring drift during rollouts.
 - **Temporal-Difference Training (`TD(gamma=0.85)` + Grouped Validation):** Trained on `335` rollout snapshots (`977` pairwise outcome comparisons with true post-drain edge tiebreakers and zero-leak circuit-grouped validation). Member 4 reached `60.0%` grouped-val RankAcc on strictly unseen circuits, and our newly engineered **`foArrSp`** (fanout arrival spread) emerged as the `#1` strongest learned feature (`-0.20`).
-- **98-D 4-Head Causal Policy $P(u, m)$ (`alphalut_policy_v10_4h.bin`):** Trained on `480,050` nodes (`389,884` train / `90,166` strictly unseen validation nodes) over concatenated 98-D `[feat[u], h1_mean[u]]` GNN embeddings with separate causal heads per move family:
+- **98-D 4-Head Causal Policy $P(u, m)$ (`freefall_policy_v10_4h.bin`):** Trained on `480,050` nodes (`389,884` train / `90,166` strictly unseen validation nodes) over concatenated 98-D `[feat[u], h1_mean[u]]` GNN embeddings with separate causal heads per move family:
   - **Head 0 (`Peel / Fission`):** **`44.3%` Top-10% Recall (`4.43×` lift), `74.8%` Top-20% Recall**
   - **Head 1 (`Bridge / Diamond`):** **`46.0%` Top-10% Recall (`4.60×` lift), `77.4%` Top-20% Recall**
   - **Head 2 (`Ash-fo1`):** **`39.1%` Top-10% Recall (`3.91×` lift), `76.4%` Top-20% Recall**

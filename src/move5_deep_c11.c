@@ -1,8 +1,8 @@
 /*
- * move5_deep_c11.c — Generation-4 Deep Exact Legal Move Families for AlphaLUT (Pure C11)
+ * move5_deep_c11.c — Generation-4 Deep Exact Legal Move Families for Freefall (Pure C11)
  *
  * Adds THREE brand-new 100% formally exact (dLUT <= 0, dLev <= 0 in depth mode) move families
- * beyond plateau_pump_v2 & alphalut_gnn_v3 to shatter deep fixed points (square_size 1,770,
+ * beyond plateau_pump_v2 & freefall_gnn_v3 to shatter deep fixed points (square_size 1,770,
  * multiplier_size 3,036, voter_size 979, sin_size 570, square_depth 2,913 @ 8L):
  *
  *   Move 5A: Exact fo(u)==3 Shared-Star 4-LUT Refactoring (u -> v1, v2, v3, |S| <= 10):

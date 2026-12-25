@@ -156,7 +156,7 @@ Let $\mathcal{M}_{\mathcal{A},\mathcal{D}}(G) = \{G' \equiv G : \mathcal{A}(G') 
    - **Concave Fanout Concentration:** $\Psi_{\text{fan}}(G) = \sum_{u \in U} \text{fo}(u)^{1/2}$ (concentrating fanouts onto shared hubs while starving $\text{fo}=2$ wires into private $\text{fo}=1$ MFFCs).
 2. **Non-Monotone Edge Escapes & Iso-LUT Metropolis Annealing:** Unlike discrete $\Delta\text{Edge} < 0$ tie-breaking, minimizing $\Psi(G)$ on $\mathcal{M}_{\mathcal{A},\mathcal{D}}(G)$—or running Metropolis simulated annealing ($p_{\text{acc}} = \exp(-\Delta\Psi / T)$ while strictly enforcing $\Delta\mathcal{A} \le 0, \Delta\mathcal{D} \le 0$)—permits temporary edge increases (`+485` edges on `EPFL_mem_ctrl`) that unlock massive downstream cascades when followed by Pillars 1–4:
    - *Certified Milestone v2.0 Escapes (`100% ABC_CEC=PASS`):* Cracked **four additional saturated `#1` contest records** (`log2_depth @ 16L`: `10,655 → 10,644` [`−11`, `dLev=+0`], `square_depth @ 8L`: `2,918 → 2,917` [`−1`, `dLev=+0`], `multiplier_size`: `3,045 → 3,044` [`−1`, `dLev=+0`], `square_size`: `1,788 → 1,787/97L` [`−1`, `dLev=+0` via Gamified Neural Move Policy!]) and drove hardened `EPFL_mem_ctrl` from `8,194` (post-3-cycle 4-pillar) down to **`7,619 / 32L`** (**`−575` additional LUT-6s; `−2,258 / −22.9%` vs Hardened Stock ABC `9,877`**, `ABC_CEC=PASS` in `1.80s`).
-3. **AlphaGo-Style Additive GNN Value Network (`alphalut_value_c11`, Learned Aggregate Continuous Potential):** Moving from a 1-step move classifier (which suffers from local rewrite-churn hacking) to an **outcome-supervised additive 1-hop GNN Value Network** $V_\theta(G) = \sum_{u \in U} v_\theta(\phi_{\text{GNN}}(u))$ over 16 node + 1-hop fanin features trained strictly via pairwise outcome ranking on true post-collapse LUT counts ($z^{(a)} < z^{(b)} \implies V_\theta(G^{(a)}) < V_\theta(G^{(b)})$) eliminates churn hacking completely and provides $O(1)$ incremental move evaluation $\Delta V_\theta$:
+3. **AlphaGo-Style Additive GNN Value Network (`freefall_value_c11`, Learned Aggregate Continuous Potential):** Moving from a 1-step move classifier (which suffers from local rewrite-churn hacking) to an **outcome-supervised additive 1-hop GNN Value Network** $V_\theta(G) = \sum_{u \in U} v_\theta(\phi_{\text{GNN}}(u))$ over 16 node + 1-hop fanin features trained strictly via pairwise outcome ranking on true post-collapse LUT counts ($z^{(a)} < z^{(b)} \implies V_\theta(G^{(a)}) < V_\theta(G^{(b)})$) eliminates churn hacking completely and provides $O(1)$ incremental move evaluation $\Delta V_\theta$:
    - Trained on 42 rollouts (`181` outcome pairs) from `EPFL_mem_ctrl/square/voter`: **`92.4%` Train / `89.2%` Val Pairwise Ranking Accuracy**, and **perfect `5/5` (`Spearman ρ = 1.000`) zero-shot ranking** on held-out `EPFL_mem_ctrl` plateau snapshots (`fan 1850 < combo 2490 < inf 2746 < tc 2922 < base 3022`, matching exact post-collapse truth `7839 < 7903 < 7933 < 7935 < 8194`).
    - Independently synthesized every theoretical continuous potential with the exact predicted signs (`psiInf:+7.35, k/6:+6.61, SpEnt:+6.42, sqrtFo:+4.19, TC:+3.74, Hvar:+3.20`, rewarding `fi_fo2:-5.87, is_fo1:-4.21`).
    - **Zero-Shot Held-Out World-Record Break:** Playing $V_\theta$-guided exact moves on completely unseen **`multiplier_size`** (`3,044/122L`, zero multiplier training data) dropped $V_\theta$ by `−285.71` with only `−1` edge change (`4.13s`) and immediately unlocked **`3,044 → 3,042 / 122L`** (**`−2` LUTs, `dLev = +0`, `ABC_CEC=PASS`**; now **`−13`** vs prior `#1`)! Also drove held-out `EPFL_mem_ctrl` to `7,890` (`−304` LUTs, beating `rand`, `inf`, `tc`, `combo`, and 1-step MLP).
@@ -197,7 +197,7 @@ Zero depth regressions (`Δ Lev = +0`) on every Depth track; zero `CEC=FAIL` acr
 | **`sin_depth @ 8L`** | 557,972 | **557,944** | **−28** | `+0` | **5.2 min** (`Py` 301s + **`C11 K=14` 8.05s** @ 69k LUT/s!) | **`2^24_EXACT=PASS`** (`1200s` exhaustive) |
 | **`multiplier_depth @ 9L`** | 4,688 | **4,660** | **−28** | `+0` | **6.5 min** (`Py` 158s + `IB4` 91.7s + `IB4-C11` 117.8s + `FB` 24.2s) | **`ABC_CEC=PASS`** (chain; `1.66s` link) |
 | **`twenty_depth @ 9L`** | 294,480 | **294,466** | **−14** | `+0` | **2.4 min** (`Py` 133s + **`C11 K=14` 11.9s** @ 25k LUT/s!) | **`ABC_CEC=PASS`** (direct, `12.3s`) |
-| **`multiplier_size`** | 3,055/122L | **3,042/122L** | **−13** | `+0` | **2.7 min** (v2.0 + **`AlphaLUT ValueNet` 4.13s** + P1/P3) | **`ABC_CEC=PASS`** (chain, `1.5s`) |
+| **`multiplier_size`** | 3,055/122L | **3,042/122L** | **−13** | `+0` | **2.7 min** (v2.0 + **`Freefall ValueNet` 4.13s** + P1/P3) | **`ABC_CEC=PASS`** (chain, `1.5s`) |
 | **`sixteen_depth @ 9L`** | 274,159 | **274,149** | **−10** | `+0` | **3.7 min** (`Py` 204s + **`C11 K=14` 20.0s** @ 14k LUT/s!) | **`ABC_CEC=PASS`** (direct, `10.4s`) |
 | **`twentythree_depth @ 9L`** | 335,809 | **335,801** | **−8** | `+0` | **19.3s** (**single direct `C11 K=14` pass** @ 17k LUT/s!) | **`ABC_CEC=PASS`** (direct, `5.3s`) |
 | **`square_depth @ 8L`** | 2,924 | **2,917** | **−7** | `+0` | **4.4 min** (v1.6 + **`P5:fan` 14.1s** + P1/P3/P4) | **`ABC_CEC=PASS`** (chain, `2.6s`) |
@@ -256,7 +256,7 @@ Evaluating the nested cut-width hierarchy $|C| \ge H_0^{\text{up}}(C) \ge \log_2
 
 ---
 
-## 5. Pillar 5 & AlphaLUT (Milestone v2.0 → v3.0): Continuous Potentials, Expanded Exact Legal Moves & Outcome-Supervised 2-Hop GNNs
+## 5. Pillar 5 & Freefall (Milestone v2.0 → v3.0): Continuous Potentials, Expanded Exact Legal Moves & Outcome-Supervised 2-Hop GNNs
 
 Pillars 1–4 are **strictly monotonic discrete descent** operators ($\Delta \text{LUT} < 0$). On hardened contest frontiers, they converge to deep **iso-LUT fixed points** where no single discrete resynthesis cone improves LUT count. Milestone v2.0–v3.0 resolves this barrier by lifting LUT-6 optimization into a **continuous-potential game** played over **exact equivalence-preserving neutral moves** ($\Delta \text{LUT} \le 0$, $\Delta \text{Lev} \le 0$ in depth mode) coupled to a learned AlphaGo-style **Value Network** $V_\theta(G)$.
 
@@ -283,15 +283,15 @@ Gen-1 (`fo==1` 2-LUT Ashenhurst + grandparent 1-pin rebind) stalled on arithmeti
 
 | Move Family | Binary | Algebraic Mechanism | Key Target Regime |
 | :--- | :--- | :--- | :--- |
-| **Move 1 (`fo==1` Ashenhurst)** | `plateau_pump_c11`, `alphalut_gnn_v3` | Exact 2-LUT repartitioning $u \to v$ ($\|S\| \le 10$, $\mu \le 2$) | Control / tree regions (`EPFL_mem_ctrl`) |
-| **Move 2 (`fo==2` Shared Diamond)** | `plateau_pump_v2`, `alphalut_gnn_v3` | Joint 2-output 3-LUT refactoring $u \to (v_1, v_2)$ ($\|S\| \le 10$, $\mu_{\text{joint}} \le 2$) | Shared arithmetic DAGs (`square`, `mult`, `sixteen`, `twenty`) |
-| **Move 3 (Sibling 1-Pin Rebind)** | `plateau_pump_v2`, `alphalut_gnn_v3` | Replaces 1 pin with grandparent or sibling ($\ge 2$ shared fanins), exact $L \le 11$ cone | Fanout unsharing & potential shaping |
-| **Move 4 (`2-to-1` & `3-to-1` Global Pin Compression)** | `plateau_pump_v2`, `alphalut_gnn_v3`, `nlb_pincomp_c11` | Replaces 2 or 3 pins with 1 wire (`-1e` / `-2e`) using **O(1) 2,048-bit global DAG subfunction hash** (all 5 2-input ops up to complement) + 1/2-hop siblings + $L \le 12$ local cone / timed Bitwuzla CEGAR | Breaking $k=6$ pin saturation (`-206e` on `square_size`, `-325e` on `voter_size`, `-1,895e` on `hyp_size`) |
+| **Move 1 (`fo==1` Ashenhurst)** | `plateau_pump_c11`, `freefall_gnn_v3` | Exact 2-LUT repartitioning $u \to v$ ($\|S\| \le 10$, $\mu \le 2$) | Control / tree regions (`EPFL_mem_ctrl`) |
+| **Move 2 (`fo==2` Shared Diamond)** | `plateau_pump_v2`, `freefall_gnn_v3` | Joint 2-output 3-LUT refactoring $u \to (v_1, v_2)$ ($\|S\| \le 10$, $\mu_{\text{joint}} \le 2$) | Shared arithmetic DAGs (`square`, `mult`, `sixteen`, `twenty`) |
+| **Move 3 (Sibling 1-Pin Rebind)** | `plateau_pump_v2`, `freefall_gnn_v3` | Replaces 1 pin with grandparent or sibling ($\ge 2$ shared fanins), exact $L \le 11$ cone | Fanout unsharing & potential shaping |
+| **Move 4 (`2-to-1` & `3-to-1` Global Pin Compression)** | `plateau_pump_v2`, `freefall_gnn_v3`, `nlb_pincomp_c11` | Replaces 2 or 3 pins with 1 wire (`-1e` / `-2e`) using **O(1) 2,048-bit global DAG subfunction hash** (all 5 2-input ops up to complement) + 1/2-hop siblings + $L \le 12$ local cone / timed Bitwuzla CEGAR | Breaking $k=6$ pin saturation (`-206e` on `square_size`, `-325e` on `voter_size`, `-1,895e` on `hyp_size`) |
 | **Move 5A (`fo==3` Shared Star)** | `move5_deep_c11` | Joint 3-output 4-LUT refactoring $u \to (v_1, v_2, v_3)$ ($\|S\| \le 10$, $\mu_{\text{joint}} \le 2$) | Saturated depth & arithmetic stars (`square_depth`, `log2_depth`) |
 | **Move 5B/C (`2-to-2` Swap & 3-LUT Tree Rebalance)** | `move5_deep_c11` | Simultaneous coupled pair swap $(p_1, p_2) \to (w_1, w_2)$ targeting `fo=2 -> fo=1` unsharing + direct cross-branch $u_1 \leftrightarrow u_2$ transfer in `fo==1` trees | Deep fixed points (`square_size 1770→1769`, `log2_depth 10637→10636`) |
 
-### 5.5 AlphaLUT Gen-3: Outcome-Supervised 2-Hop Bidirectional GNN 3-Model Ensemble
-A 1-step local policy classifier (`gamified_lut_rl`) learns to hack local churn; AlphaLUT eliminates churn completely via **AlphaGo-style Outcome Supervision** on **true post-collapse LUT counts**:
+### 5.5 Freefall Gen-3: Outcome-Supervised 2-Hop Bidirectional GNN 3-Model Ensemble
+A 1-step local policy classifier (`gamified_lut_rl`) learns to hack local churn; Freefall eliminates churn completely via **AlphaGo-style Outcome Supervision** on **true post-collapse LUT counts**:
 $$V_{\text{ens}}(G) = \frac{1}{E}\sum_{e=1}^{E} \sum_{u \in U} \left( w_{\text{out}}^{(e)\top} h_u^{(1,e)} + w_{\text{skip}}^{(e)\top} x_u + b_{\text{out}}^{(e)} \right)$$
 - **24-D Rich Node Features $x_u$:**
   - *Self Info-Theoretic (12):* $H$, $H(1-H)$, $\sum I_j/6$, $\Psi_{\text{Inf}}/6$, $\min I_j$, $\text{TC}/3$, $H(\hat{f}^2)/6$, $\text{deg}_{\text{Walsh}}/6$, $\sqrt{\text{fo}}/3$, $k/6$, $\mathbb{1}[\text{fo}=1]$, $\mathbb{1}[\text{fo}=2]$.
@@ -305,7 +305,7 @@ $$V_{\text{ens}}(G) = \frac{1}{E}\sum_{e=1}^{E} \sum_{u \in U} \left( w_{\text{o
   Trained with exact analytical backprop, AdamW + cosine LR + best-val checkpointing, using magnitude-weighted pairwise outcome ranking loss $\sum_{z_a < z_b} \log(1 + |z_b - z_a|)\,\log(1 + e^{(V(G_a)-V(G_b))/\bar{N}})$ plus fractional-drop calibration.
 - **Controlled Empirical Scaling (Gen-1 → Gen-3):**
   - On the **exact same 48 full-pipeline rollouts** (`P1+P3+IB4-Gauge`): Gen-1 1-Hop MLP (`V2`) achieved `80.1%` Train / `78.7%` Val / held-out $\rho = 0.900$ (`4/5`), whereas **Gen-3 2-Hop GNN Ensemble (`iter2`)** jumped to **`95.7%` Train / `87.2%` Val (`+8.5%`) / PERFECT `5/5` ($\rho = 1.000$)** held-out ranking.
-  - **Iteration-3 Dual-Mode Size+Depth Ensemble (`alphalut_gnn_v3_iter3.bin`, 87 rollouts / 377 pairs):** **`90.7%` Train / `86.8%` Val** (Member 2: `89.5%` Val), **PERFECT `5/5` ($\rho = 1.000$)** held-out ranking.
+  - **Iteration-3 Dual-Mode Size+Depth Ensemble (`freefall_gnn_v3_iter3.bin`, 87 rollouts / 377 pairs):** **`90.7%` Train / `86.8%` Val** (Member 2: `89.5%` Val), **PERFECT `5/5` ($\rho = 1.000$)** held-out ranking.
   - **Learned Feature Physics (`iter3`):** Positive energy (blocks collapse): `Hvar (+0.95)`, `is_fo2 (+0.44)`, `SpEnt (+0.37)`, `fi_H (+0.36)`, `psiInf (+0.34)`, **`minFoInf (+0.31)`**, `TC (+0.14)`. Negative energy (enables collapse): `fi_fo1 (-0.49)`, `SpDeg (-0.45)`, **`fo_k (-0.42)`**, **`obs1 (-0.41)`**, `fi_k (-0.25)`.
 
 ---
@@ -333,7 +333,7 @@ All 15 records below are scored strictly with Stock Berkeley ABC (`&get -m; &ps`
 | 15 | **`voter_size`** *(NEW!)* | Size | 980 | — | **`979`** | **`−1`** | **`−1`** | `ABC_CEC=PASS` |
 | — | **TOTAL CERTIFIED** | **15 Tracks** | — | **−1,271** | **`−1,623` LUT-6s** | **`−352`** | **`−1,623`** | **100% Formal PASS** |
 
-- **Hardened Stock ABC Showcase (`EPFL_mem_ctrl`):** `&syn2; &if -K 6; mfs2; lutpack` = `9,877` → Milestone v2.1 = `7,604` (`−23.0%`) → **Milestone v3.0 Certified = `6,285` (`−3,592 / −36.4%`, `ABC_CEC=PASS`)**. On `sqrt_if6`, a single pass of `alphalut_gnn_v3` beat baseline collapse by `−978` LUTs (`5,724 → 4,400`, `−23.1%`).
+- **Hardened Stock ABC Showcase (`EPFL_mem_ctrl`):** `&syn2; &if -K 6; mfs2; lutpack` = `9,877` → Milestone v2.1 = `7,604` (`−23.0%`) → **Milestone v3.0 Certified = `6,285` (`−3,592 / −36.4%`, `ABC_CEC=PASS`)**. On `sqrt_if6`, a single pass of `freefall_gnn_v3` beat baseline collapse by `−978` LUTs (`5,724 → 4,400`, `−23.1%`).
 
 ---
 

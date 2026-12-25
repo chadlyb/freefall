@@ -103,7 +103,7 @@ def run_cascade_track(name, ref_blif, mode, out_dir):
     steps_B = [
         ("m11a", f"./move11_plus_eslim_c11 --in {{i}} --out {{o}} --mode {mode} --rounds 4 --neutral 1"),
         ("m6",   f"./move6_v4_c11 --in {{i}} --out {{o}} --mode {mode} --rounds 3 --tunnel {tun}"),
-        ("gnn5", f"./alphalut_gnn_v5 --play gnn_v3/alphalut_gnn_v5_iter3.bin {{i}} {{o}} {gflag} --rounds 3 --sa-temp 0.06 --seed 777"),
+        ("gnn5", f"bin/freefall_gnn_v5 --play models/freefall_gnn_v5_iter3.bin {{i}} {{o}} {gflag} --rounds 3 --sa-temp 0.06 --seed 777"),
         ("m8",   f"./move8_odc_c11 --in {{i}} --out {{o}} --mode {mode} --rounds 2"),
         ("m11b", f"./move11_plus_eslim_c11 --in {{i}} --out {{o}} --mode {mode} --rounds 4 --neutral 1"),
         ("z1",   f"{M1}/bin/zerosat_c11_v2 --in {{i}} --out {{o}} --mode {mode} --rounds 3 --max-k 16 --threads 2"),

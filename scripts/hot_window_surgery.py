@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-hot_window_surgery.py — AlphaLUT v6.1 Convex Hot-Window Neural Surgery for 15k-557k LUT Giants
+hot_window_surgery.py — Freefall v6.1 Convex Hot-Window Neural Surgery for 15k-557k LUT Giants
 ==============================================================================================
 Implements Carbon Pillar 5 / Exp #6:
   1. Loads a giant BLIF (15k-557k LUTs), computes exact topological order, global arr[], req[], fo[].
@@ -19,20 +19,20 @@ import os, sys, re, time, shutil, random, argparse, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, "/Users/agent/atg_lab/poly_lut_lab/round12_alphalut")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import certify_hyp_fast as chf
 
 ABC   = "/Users/agent/oss-cad-suite/bin/yosys-abc"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
-GNN9   = "./alphalut_gnn_v9"
-GNN9_2 = "./alphalut_gnn_v9_2"
-GNN10  = "./alphalut_gnn_v10"
-M_GNN8 = "gnn_v3/alphalut_gnn_v8_iter5.bin"
-M_GNN10= "gnn_v3/alphalut_gnn_v10_iter6.bin"
-M_POL  = "gnn_v3/alphalut_policy_v9_2.bin" if os.path.exists("gnn_v3/alphalut_policy_v9_2.bin") else "gnn_v3/alphalut_policy_v9.bin"
-M_POL4 = "gnn_v3/alphalut_policy_v10_4h.bin"
+GNN9   = "bin/freefall_gnn_v9"
+GNN9_2 = "bin/freefall_gnn_v9_2"
+GNN10  = "bin/freefall_gnn_v10"
+M_GNN8 = "models/freefall_gnn_v8_iter5.bin"
+M_GNN10= "models/freefall_gnn_v10_iter6.bin"
+M_POL  = "models/freefall_policy_v9_2.bin" if os.path.exists("models/freefall_policy_v9_2.bin") else "models/freefall_policy_v9.bin"
+M_POL4 = "models/freefall_policy_v10_4h.bin"
 
 DRAIN_STEPS = [
     ("./move33_fanout_peel_collapse_c11", ["--rounds", "8"]),
@@ -310,7 +310,7 @@ def optimize_window(wid, W, w_pis, w_pos, gates, global_arr, global_req, global_
     dflag = ["--depth"] if mode == "depth" else []
     use_v10 = (os.path.exists(GNN10) and os.path.exists(M_GNN10))
     if use_v10:
-        pflag = ["--policy4", M_POL4] if os.path.exists(M_POL4) else (["--policy", "gnn_v3/alphalut_policy_v10.bin"] if os.path.exists("gnn_v3/alphalut_policy_v10.bin") else [])
+        pflag = ["--policy4", M_POL4] if os.path.exists(M_POL4) else (["--policy", "models/freefall_policy_v10.bin"] if os.path.exists("models/freefall_policy_v10.bin") else [])
         bflag = ["--bounds", w_bnd]
     else:
         eff_pol = pol_path if (pol_path and os.path.exists(pol_path)) else (M_POL if os.path.exists(M_POL) else None)
@@ -414,7 +414,7 @@ def main():
     ap.add_argument("--cycles", type=int, default=4)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--fission", type=int, default=0, help="Enable Move 8 Crystal Fission (alphalut_gnn_v9_2) inside windows")
+    ap.add_argument("--fission", type=int, default=0, help="Enable Move 8 Crystal Fission (freefall_gnn_v9_2) inside windows")
     ap.add_argument("--policy", type=str, default=None, help="Path to Policy P(u) binary")
     args = ap.parse_args()
 

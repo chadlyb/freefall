@@ -1,7 +1,7 @@
 /*
  * move8_odc_c11.c — Milestone v5.0 Move 8: Exact 1-Hop ODC-Aware Rewriting Engine (Pure C11)
  *
- * First discrete move engine in AlphaLUT that exploits EXACT Observability Don't-Cares (ODCs):
+ * First discrete move engine in Freefall that exploits EXACT Observability Don't-Cares (ODCs):
  *   Every prior move (Moves 1-7) required f_u'(x) == f_u(x) on ALL 2^|S| inputs.
  *   Move 8 computes the EXACT 1-hop observability care-set C(u) on the local reconvergent cone
  *   (L <= 12 leaves) covering u and all of its direct consumers w in FO(u) (fo[u] <= 4, !is_po[u]):

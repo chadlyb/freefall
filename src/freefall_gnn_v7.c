@@ -1,8 +1,8 @@
 /*
- * alphalut_gnn_v3.c — Generation-3 AlphaLUT: 2-Hop Bidirectional Message-Passing GNN
+ * freefall_gnn_v3.c — Generation-3 Freefall: 2-Hop Bidirectional Message-Passing GNN
  *                      3-Model Ensemble Value Network + All 4 Exact Legal Move Families
  *
- * Breakthrough Upgrades over Gen-1 (alphalut_value_c11.c):
+ * Breakthrough Upgrades over Gen-1 (freefall_value_c11.c):
  *   1. 24-D Rich Node Features (up from 16-D):
  *      - Self Info-Theoretic (12): H, H*(1-H), sumInf/6, psiInf/6, minInf, TC/3, SpEnt/6, SpDeg/6,
  *                                  sqrt(fo)/3, k/6, is_fo1, is_fo2
@@ -106,10 +106,11 @@ static int strtab_intern(StrTab *t, const char *s) {
 }
 
 #define NW 32
-#define NF 48
+#define NF 54
 #define GD 32
 #define N_ENS 4
-#define GNN_MAGIC 0x414C5536U /* "ALU6" */
+#define ETG_DIM 8
+#define GNN_MAGIC 0x414C5537U /* "ALU7" */
 
 static const char *FNAME[NF] = {
     "H", "Hvar", "sumInf", "psiInf", "minInf", "TC", "SpEnt", "SpDeg",
@@ -121,7 +122,8 @@ static const char *FNAME[NF] = {
     "foFreeP", "critFoF", "obs2", "k6Sat",
     "reconv", "H_care", "odcRed", "liquid",
     "dANF", "isAff", "maxChow", "chowSkw", "maxW2", "dimLin",
-    "phiPack", "phiFo3", "nCritFi", "arrGap", "nH1Sib", "modeDep"
+    "phiPack", "phiFo3", "nCritFi", "arrGap", "nH1Sib", "modeDep",
+    "etgW", "etgRho", "etgGrid", "etgInSp", "atgNu2", "atgErr"
 };
 
 typedef struct {
@@ -132,6 +134,7 @@ typedef struct {
     int *fo_off, *fo_list;
     uint64_t *tt, *sim;
     double *Hnode;
+    double *etg_x, *etg_W, *etg_rho, *etg_grid;
 } CNet;
 
 static void cnet_grow(CNet *n, int need) {
@@ -151,6 +154,7 @@ static void cnet_free(CNet *n) {
     free(n->pis); free(n->pos); free(n->is_pi); free(n->is_po); free(n->has_lut);
     free(n->k); free(n->ins); free(n->tt); free(n->fo); free(n->arr); free(n->req);
     free(n->topo); free(n->fo_off); free(n->fo_list); free(n->sim); free(n->Hnode);
+    free(n->etg_x); free(n->etg_W); free(n->etg_rho); free(n->etg_grid);
 }
 static inline uint64_t eval_lut6_w(int k, const uint64_t *iw, uint64_t tt) {
     if (k == 0) return (tt & 1ULL) ? ~0ULL : 0ULL;
@@ -251,6 +255,93 @@ static int cnet_rebuild(CNet *n) {
     for(int i=0;i<n->n_pi;i++){ int id=n->pis[i]; uint64_t z=fnv1a(n->stab.names[id])^0x9E3779B97F4A7C15ULL; for(int w=0;w<NW;w++) n->sim[(size_t)id*NW+w]=rng_next(&z); }
     for(int ti=0;ti<n->n_topo;ti++){ int u=n->topo[ti]; for(int w=0;w<NW;w++){ uint64_t iw[6]; for(int j=0;j<n->k[u];j++) iw[j]=n->sim[(size_t)n->ins[u*6+j]*NW+w]; n->sim[(size_t)u*NW+w]=eval_lut6_w(n->k[u],iw,n->tt[u]); } }
     for(int id=0;id<nv;id++){ int o=0; for(int w=0;w<NW;w++) o+=__builtin_popcountll(n->sim[(size_t)id*NW+w]); n->Hnode[id]=bin_ent((double)o/(double)(NW*64)); }
+
+    /* Global CAT(0) Mean-Width Weiszfeld Embedding in R^8 (O(|E|*8), ~5ms!) */
+    free(n->etg_x); free(n->etg_W); free(n->etg_rho); free(n->etg_grid);
+    n->etg_x    = (double *)calloc((size_t)nv * ETG_DIM, sizeof(double));
+    n->etg_W    = (double *)calloc((size_t)nv, sizeof(double));
+    n->etg_rho  = (double *)calloc((size_t)nv, sizeof(double));
+    n->etg_grid = (double *)calloc((size_t)nv, sizeof(double));
+    for(int i=0;i<n->n_pi;i++){
+        int id=n->pis[i]; uint64_t z=fnv1a(n->stab.names[id])^0xCA70E76123456789ULL;
+        double nrm=0.0;
+        for(int d=0;d<ETG_DIM;d++){ double v=((double)(rng_next(&z)>>11)/9007199254740992.0)*2.0-1.0; n->etg_x[(size_t)id*ETG_DIM+d]=v; nrm+=v*v; }
+        nrm=sqrt(nrm+1e-12); for(int d=0;d<ETG_DIM;d++) n->etg_x[(size_t)id*ETG_DIM+d]/=nrm;
+    }
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u=n->topo[ti]; if(n->k[u]==0) continue;
+        double inv=1.0/(double)n->k[u];
+        for(int d=0;d<ETG_DIM;d++){ double s=0.0; for(int j=0;j<n->k[u];j++) s+=n->etg_x[(size_t)n->ins[u*6+j]*ETG_DIM+d]; n->etg_x[(size_t)u*ETG_DIM+d]=s*inv; }
+    }
+    for(int it=0;it<6;it++){
+        for(int ti=0;ti<n->n_topo;ti++){
+            int u=n->topo[ti]; if(!n->has_lut[u]||n->is_pi[u]) continue;
+            double num[ETG_DIM]={0}, den=0.0;
+            for(int j=0;j<n->k[u];j++){
+                int w=n->ins[u*6+j]; double s=0.0;
+                for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)w*ETG_DIM+d]; s+=t*t; }
+                double wt=1.0/(sqrt(s+1e-12)+1e-3);
+                for(int d=0;d<ETG_DIM;d++) num[d]+=wt*n->etg_x[(size_t)w*ETG_DIM+d];
+                den+=wt;
+            }
+            int deg=n->fo_off[u+1]-n->fo_off[u], cap_fo=(deg>12)?12:deg;
+            double fsc=(deg==2)?0.5:(deg==3?0.45:(cap_fo>0?1.0/(double)cap_fo:0.0));
+            for(int i=0;i<cap_fo;i++){
+                int v=n->fo_list[n->fo_off[u]+i]; double s=0.0;
+                for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v*ETG_DIM+d]; s+=t*t; }
+                double wt=fsc/(sqrt(s+1e-12)+1e-3);
+                for(int d=0;d<ETG_DIM;d++) num[d]+=wt*n->etg_x[(size_t)v*ETG_DIM+d];
+                den+=wt;
+            }
+            if(den>1e-9) for(int d=0;d<ETG_DIM;d++) n->etg_x[(size_t)u*ETG_DIM+d]=0.7*(num[d]/den)+0.3*n->etg_x[(size_t)u*ETG_DIM+d];
+        }
+    }
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u=n->topo[ti]; if(!is_real_lut(n,u)) continue;
+        int deg=n->fo_off[u+1]-n->fo_off[u];
+        double wu=0.0, mean_e=0.0;
+        if(deg==1){
+            int v=n->fo_list[n->fo_off[u]]; double s=0.0;
+            for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v*ETG_DIM+d]; s+=t*t; }
+            wu=sqrt(s+1e-12); mean_e=wu;
+        } else if(deg==2){
+            int v1=n->fo_list[n->fo_off[u]], v2=n->fo_list[n->fo_off[u]+1];
+            double s1=0,s2=0,s3=0;
+            for(int d=0;d<ETG_DIM;d++){
+                double t1=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v1*ETG_DIM+d];
+                double t2=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v2*ETG_DIM+d];
+                double t3=n->etg_x[(size_t)v1*ETG_DIM+d]-n->etg_x[(size_t)v2*ETG_DIM+d];
+                s1+=t1*t1; s2+=t2*t2; s3+=t3*t3;
+            }
+            double d1=sqrt(s1+1e-12), d2=sqrt(s2+1e-12), d3=sqrt(s3+1e-12);
+            wu=0.5*(d1+d2+d3); mean_e=0.5*(d1+d2);
+        } else if(deg>=3){
+            int cf=(deg>12)?12:deg; double sw=0.0;
+            for(int d=0;d<ETG_DIM;d++){
+                double mn=n->etg_x[(size_t)u*ETG_DIM+d], mx=mn;
+                for(int i=0;i<cf;i++){ double v=n->etg_x[(size_t)n->fo_list[n->fo_off[u]+i]*ETG_DIM+d]; if(v<mn)mn=v; if(v>mx)mx=v; }
+                sw+=(mx-mn);
+            }
+            wu=sw/sqrt((double)ETG_DIM);
+            for(int i=0;i<cf;i++){
+                int v=n->fo_list[n->fo_off[u]+i]; double s=0.0;
+                for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v*ETG_DIM+d]; s+=t*t; }
+                mean_e+=sqrt(s+1e-12);
+            }
+            mean_e/=(double)cf;
+        }
+        n->etg_W[u] = (wu > 2.0) ? 1.0 : (wu * 0.5);
+        double grid_r = wu / (mean_e + 0.05);
+        n->etg_grid[u] = (grid_r > 3.0) ? 1.0 : (grid_r / 3.0);
+        double cin[ETG_DIM]={0}, cout_[ETG_DIM]={0};
+        for(int j=0;j<n->k[u];j++) for(int d=0;d<ETG_DIM;d++) cin[d]+=n->etg_x[(size_t)n->ins[u*6+j]*ETG_DIM+d]/(double)n->k[u];
+        if(deg>0){
+            int cf=(deg>12)?12:deg;
+            for(int i=0;i<cf;i++) for(int d=0;d<ETG_DIM;d++) cout_[d]+=n->etg_x[(size_t)n->fo_list[n->fo_off[u]+i]*ETG_DIM+d]/(double)cf;
+            double sr=0.0; for(int d=0;d<ETG_DIM;d++){ double t=cin[d]-cout_[d]; sr+=t*t; }
+            double rh=sqrt(sr+1e-12); n->etg_rho[u]=(rh>2.0)?1.0:(rh*0.5);
+        }
+    }
     return n_real;
 }
 
@@ -574,6 +665,36 @@ static void extract_node_feat24(const CNet *n, int u, int k, const int *ins, uin
     feat[45] = arr_gap;
     feat[46] = n_h1_sib;
     feat[47] = depth_mode ? 1.0 : 0.0;
+
+    /* Gen-7 OpenAI ETG CAT(0) Geometry + ATG 2-Adic Valuation & Dual-Error Sparsity! */
+    double in_sp = 0.0; int n_pr = 0;
+    if (n->etg_x && k >= 2) {
+        for (int a = 0; a < k; a++) for (int b = a + 1; b < k; b++) {
+            double s = 0.0;
+            for (int d = 0; d < ETG_DIM; d++) {
+                double t = n->etg_x[(size_t)ins[a]*ETG_DIM+d] - n->etg_x[(size_t)ins[b]*ETG_DIM+d];
+                s += t * t;
+            }
+            in_sp += sqrt(s + 1e-12); n_pr++;
+        }
+        if (n_pr > 0) in_sp /= (double)n_pr;
+    }
+    if (in_sp > 2.0) in_sp = 2.0;
+
+    int min_v2 = 6; double max_aff = 0.0;
+    for (int a = 0; a < Nrows; a++) {
+        int aw = (int)llround(fabs(fw[a]));
+        if (aw > 0) { int v2 = __builtin_ctz((unsigned)aw); if (v2 < min_v2) min_v2 = v2; }
+        if (a > 0 && fabs(fw[a]) > max_aff) max_aff = fabs(fw[a]);
+    }
+    double atg_err = (Nrows > 0) ? (((double)Nrows - max_aff) / (2.0 * (double)Nrows)) : 0.0;
+
+    feat[48] = n->etg_W ? n->etg_W[u] : 0.0;
+    feat[49] = n->etg_rho ? n->etg_rho[u] : 0.0;
+    feat[50] = n->etg_grid ? n->etg_grid[u] : 0.0;
+    feat[51] = in_sp * 0.5;
+    feat[52] = (double)min_v2 / 6.0;
+    feat[53] = atg_err;
 }
 
 /* ========================================================================= */
@@ -1405,7 +1526,7 @@ int main(int argc, char **argv) {
         }
         fclose(mf);
         int n_dep_s = 0; for(int i=0;i<n_snaps;i++) if(snaps[i].is_depth) n_dep_s++;
-        printf("=== ALPHALUT GEN-6: DUAL-HEAD 48-D ALGEBRAIC+DEPTH 2-HOP GNN (E=%d, NF=%d, D=%d | Size=%d Depth=%d) ===\n",
+        printf("=== FREEFALL GEN-7: DUAL-HEAD 54-D ETG+ATG+ALGEBRAIC 2-HOP GNN (E=%d, NF=%d, D=%d | Size=%d Depth=%d) ===\n",
                N_ENS, NF, GD, n_snaps - n_dep_s, n_dep_s);
         printf("Loaded %d graph snapshots from %s (%.2fs)\n", n_snaps, man_p, wall_sec()-t0);
 
@@ -1491,11 +1612,11 @@ int main(int argc, char **argv) {
         int tr_ok=0, va_ok=0;
         for(int pi=0;pi<n_tr;pi++) if(Vens[pairs[pi].a] < Vens[pairs[pi].b]) tr_ok++;
         for(int pi=n_tr;pi<n_pairs;pi++) if(Vens[pairs[pi].a] < Vens[pairs[pi].b]) va_ok++;
-        printf("  >>> [3-GNN ENSEMBLE] Train RankAcc=%.1f%% | Val RankAcc=%.1f%% (%.2fs)\n",
+        printf("  >>> [4-GNN ENSEMBLE] Train RankAcc=%.1f%% | Val RankAcc=%.1f%% (%.2fs)\n",
                100.0*tr_ok/(n_tr?n_tr:1), 100.0*va_ok/((n_pairs-n_tr)?(n_pairs-n_tr):1), wall_sec()-t0);
 
         for (int h = 0; h < 2; h++) {
-            printf("  Learned 48-D Attribution [%s Head] (+ => bad, - => good):\n    ", h ? "DEPTH" : "SIZE");
+            printf("  Learned 54-D Attribution [%s Head] (+ => bad, - => good):\n    ", h ? "DEPTH" : "SIZE");
             for(int j=0;j<NF;j++){
                 double s = 0.0;
                 for(int e=0;e<N_ENS;e++){
@@ -1509,14 +1630,14 @@ int main(int argc, char **argv) {
         }
 
         FILE *fo = fopen(out_bin, "wb");
-        if (fo) { fwrite(&ens, sizeof(ens), 1, fo); fclose(fo); printf("Saved Gen-6 48-D Dual-Head GNN Ensemble -> %s\n", out_bin); }
+        if (fo) { fwrite(&ens, sizeof(ens), 1, fo); fclose(fo); printf("Saved Gen-7 54-D Dual-Head GNN Ensemble -> %s\n", out_bin); }
         free(pairs);
         return 0;
     }
 
     if (strcmp(argv[1], "--score") == 0 && argc >= 4) {
         GNNEnsemble ens; FILE *fi = fopen(argv[2], "rb");
-        if (!fi || fread(&ens, sizeof(ens), 1, fi) != 1 || ens.magic != GNN_MAGIC) { fprintf(stderr, "Bad Gen-6 GNN model %s\n", argv[2]); return 1; }
+        if (!fi || fread(&ens, sizeof(ens), 1, fi) != 1 || ens.magic != GNN_MAGIC) { fprintf(stderr, "Bad Gen-7 GNN model %s\n", argv[2]); return 1; }
         fclose(fi);
         for (int i = 3; i < argc; i++) {
             CNet net; if (cnet_load_blif(&net, argv[i]) != 0) continue;
@@ -1528,7 +1649,7 @@ int main(int argc, char **argv) {
             mean /= (double)ens.n_ens;
             for(int e=0;e<ens.n_ens;e++) var += (vals[e]-mean)*(vals[e]-mean);
             double sd = sqrt(var / (double)ens.n_ens);
-            printf("[GNN-V6 Score] %-50s | LUT=%5d Lev=%3d | V_ens=%+10.2f +/- %5.2f (v/LUT=%+.4f)\n",
+            printf("[GNN-V7 Score] %-50s | LUT=%5d Lev=%3d | V_ens=%+10.2f +/- %5.2f (v/LUT=%+.4f)\n",
                    argv[i], nl, net.max_lev, mean, sd, mean / (double)(nl?nl:1));
             free(s.feats); free(s.fi_off); free(s.fi_list); free(s.fo_off); free(s.fo_list);
             cnet_free(&net);
@@ -1538,7 +1659,7 @@ int main(int argc, char **argv) {
 
     if (strcmp(argv[1], "--play") == 0 && argc >= 5) {
         GNNEnsemble ens; FILE *fi = fopen(argv[2], "rb");
-        if (!fi || fread(&ens, sizeof(ens), 1, fi) != 1 || ens.magic != GNN_MAGIC) { fprintf(stderr, "Bad Gen-6 GNN model %s\n", argv[2]); return 1; }
+        if (!fi || fread(&ens, sizeof(ens), 1, fi) != 1 || ens.magic != GNN_MAGIC) { fprintf(stderr, "Bad Gen-7 GNN model %s\n", argv[2]); return 1; }
         fclose(fi);
         const char *in_p = argv[3], *out_p = argv[4];
         int depth_mode = 0, rounds = 4; double sa_T = 0.0;
@@ -1577,7 +1698,7 @@ int main(int argc, char **argv) {
             return 2;
         }
         cnet_write_blif(&net, out_p);
-        printf("[AlphaLUT-GNNv6 T=%.2f] LUT %d->%d (d=%+d) Edge %d->%d (d=%+d) Lev %d->%d | V %+.1f->%+.1f (dV=%+.1f) | fo1=%d diam=%d sib=%d 2to1=%d coll=%d | %.2fs\n",
+        printf("[Freefall-GNNv7 T=%.2f] LUT %d->%d (d=%+d) Edge %d->%d (d=%+d) Lev %d->%d | V %+.1f->%+.1f (dV=%+.1f) | fo1=%d diam=%d sib=%d 2to1=%d coll=%d | %.2fs\n",
                sa_T, l0, l1, l1-l0, e0, e1, e1-e0, lev0, net.max_lev, V0, V1, V1-V0, tm1, tm2, tm3, tm4, tcol, wall_sec()-t0);
         cnet_free(&net);
         return 0;
