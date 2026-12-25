@@ -1,0 +1,706 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.90in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc,decorations.pathreplacing}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+
+\definecolor{ffBlue}{HTML}{1D4ED8}
+\definecolor{ffTeal}{HTML}{0F766E}
+\definecolor{ffAmber}{HTML}{B45309}
+\definecolor{ffRed}{HTML}{B91C1C}
+\definecolor{ffSlate}{HTML}{334155}
+\definecolor{ffBg}{HTML}{F8FAFC}
+
+\title{\textbf{Freefall: Polynomial-Time \texttt{LUT-6} Network Optimization\\
+via Exact Algebraic Harvesters, Neural Potential\\
+Guidance, and Equality Saturation}\\[0.55em]
+\large\emph{Technical Note \& Research Preview (Unrefereed)}}
+
+\author{
+  \textbf{Chad Barb}\\
+  Independent Researcher\\
+  \texttt{chadbarb@gmail.com}
+}
+
+\date{December 25, 2026\\[0.3em]
+\small Repository (Research Preview): \url{https://github.com/chadlyb/freefall} \;\textbullet\; Prior Note: \url{https://github.com/chadlyb/poly-lut6-resynth}}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\fcolorbox{red!45!black}{red!3}{%
+  \parbox{0.96\textwidth}{\small
+  \textbf{Research Preview --- Not Vetted for Production Use.}
+  \emph{Freefall} is released as an experimental, unrefereed \emph{research preview} intended for academic study, algorithmic exploration, and benchmarking. It has \textbf{not} been vetted for production silicon, commercial EDA tapeout flows, or safety-critical systems. While every optimized \texttt{.blif} netlist reported in this note is independently machine-verified for combinational equivalence via Stock Berkeley \texttt{ABC} (\texttt{cec -n} or transitive GIA \texttt{\&cec})~\cite{brayton2010abc}, users applying these tools to new circuits should always run independent formal verification on every output.}
+}
+\end{center}
+\vspace{0.25em}
+
+\begin{center}
+\fcolorbox{black!35}{black!3}{%
+  \parbox{0.96\textwidth}{\small
+  \textbf{Scope, Attribution \& AI Collaboration Disclosure.}
+  This manuscript is shared as an informal, unrefereed \emph{technical note} and reproducible artifact report---not a peer-reviewed journal paper---in the hope that its concepts, exact \texttt{LUT-6} kernels, neural guidance architecture, and negative findings prove useful to logic-synthesis and combinatorial-optimization researchers. Following transparent open-science norms, \textbf{Chad Barb} is the responsible human author who conceived the core research program behind \emph{Freefall}: asking whether continuous circuit-wide quantities (such as wire entropy concentration and learned graph potentials) can steer neutral moves over large \texttt{LUT-6} networks; framing \texttt{LUT-6} optimization as a two-phase value+policy game over exact discrete harvesters; initiating cross-domain exploration into quantum ZX phase-teleportation/gadgetization, equality-saturation e-graphs, and tensor geometry; enforcing strict polynomial scaling ($O(N)$) and Stock \texttt{ABC} formal verification; and curating the architecture and benchmarks. \textbf{The bulk of the C11/Python engine implementations, ablation sweeps, neural training pipelines, formal equivalence runs, and manuscript drafting were performed by Gemini / Antigravity} (Google DeepMind) under the author's interactive direction and review. Every benchmark count reported herein is machine-audited with Stock Berkeley \texttt{ABC}, and all code, weights, and netlists are released under the MIT License.}
+}
+\end{center}
+\vspace{0.35em}
+
+\begin{abstract}
+We present \textbf{Freefall}, a polynomial-time system for optimizing large $6$-input Lookup Table (\texttt{LUT-6}) combinational logic networks ranging from $10^3$ to over $5.5\times 10^5$ gates. Standard \texttt{LUT-6} optimizers rapidly stall on \emph{jammed crystalline plateaus}: network states where nearly every gate has full $6$-input support and fanout $\mathrm{fo}\ge 3$, leaving zero immediate local LUT-reducing rewrites. \textbf{Freefall} breaks through these plateaus by factoring optimization into three clean widget classes: (1)~\textbf{Harvesters}---fast, exact $64$-bit algebraic collapse solvers (non-disjoint MFFC resynthesis, core-projected multi-output bridges, bipartite-coloring \texttt{SDC+ODC} decomposition, ATG border-rank secant perturbation, and anchored \texttt{\{XOR,AND,NOT,MUX\}} equality-saturation e-graphs) that pull any circuit straight to the floor of its local basin; (2)~\textbf{Moves}---neutral algebraic basis rotations ($\Delta\text{LUT}=0$) and controlled $+1$-LUT crystal fissions that slide across plateaus or hop small ridges; and (3)~\textbf{Metrics \& Neural Guidance}---a $66$-D dual-head $4$-GNN potential ensemble (\texttt{GNN-10.2}) paired with a $98$-D $4$-head causal targeting policy (\texttt{Policy-4H}, achieving $46.0\%$ Top-$10\%$ and $77.4\%$ Top-$20\%$ recall on $90{,}166$ strictly unseen validation nodes) that steers Moves toward sites where Harvesters trigger strictly deeper collapses. Across $19$ EPFL 2027 combinational benchmark tracks ($11$ Depth, $8$ Size), Freefall delivers \textbf{$-27{,}899$ certified \texttt{LUT-6}s} relative to pre-Freefall contest baselines with \textbf{zero depth regressions} and $100\%$ Stock Berkeley \texttt{ABC} formal equivalence verification.
+\end{abstract}
+
+%==============================================================================
+\section{Introduction \& Intuitive Principle of Operation}
+%==============================================================================
+
+This section explains how \textbf{Freefall} works using only undergraduate computer science and discrete mathematics. Section~\ref{sec:formal} develops the formal definitions and theorems, Section~\ref{sec:widgets} provides an annotated catalog of every widget with prior-art attribution, and Section~\ref{sec:results} summarizes our verified empirical results.
+
+\subsection{What Is a \texttt{LUT-6} Network?}
+
+A combinational digital circuit computes a vector of Boolean functions $F:\{0,1\}^n \to \{0,1\}^m$ with no memory or feedback loops. On modern Field-Programmable Gate Arrays (FPGAs), circuits are built out of \textbf{$6$-input Lookup Tables (\texttt{LUT-6}s)}. A single \texttt{LUT-6} is simply a tiny truth table that takes up to $k \le 6$ input wires and outputs $1$ bit: because $2^6 = 64$, \emph{any} Boolean function of $6$ inputs fits completely inside a single $64$-bit unsigned integer (\texttt{uint64\_t}).
+
+A \texttt{LUT-6} network is therefore a Directed Acyclic Graph (DAG) whose nodes are $64$-bit truth tables and whose edges are wires. Two metrics govern hardware cost:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Size} ($N_{\text{LUT}}$): the total number of \texttt{LUT-6} nodes (analogous to silicon area). In \emph{Size} optimization, any LUT reduction wins (with logic depth as tie-breaker).
+  \item \textbf{Depth} ($L_{\max}$): the longest path of \texttt{LUT-6} nodes from any primary input to any primary output (analogous to clock latency). In \emph{Depth} optimization, \emph{no increase in $L_{\max}$ is ever permitted} ($\Delta L \le 0$); among equal-depth circuits, fewer LUTs win.
+\end{itemize}
+
+\subsection{Why Greedy Optimizers Stall: The Jammed Crystal Plateau}
+
+Think of a large, heavily optimized \texttt{LUT-6} circuit like a tightly packed crystal or a completed jigsaw puzzle. Early in synthesis, standard tools such as Berkeley \texttt{ABC}~\cite{brayton2010abc} (\texttt{if -K 6}, \texttt{mfs2}, local rewriting) easily collapse redundant gates. Once those easy wins are gone, however, the DAG enters a \textbf{jammed crystalline phase}:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Pin saturation ($k = 6$):} Almost every LUT already uses all $6$ of its input pins, so no neighbor can absorb another wire without exceeding $6$ inputs.
+  \item \textbf{Fanout locking ($\mathrm{fo} \ge 3$):} A typical internal wire feeds $3$ or more downstream LUTs. Eliminating that LUT would require simultaneously rewiring all three consumers, which almost never fits inside a single $6$-input window.
+  \item \textbf{Unmapping destroys packing:} A standard workaround is to ``unmap'' the \texttt{LUT-6} network back down to $2$-input \texttt{AND/INV} gates (an AIG), optimize there, and remap to \texttt{LUT-6}s. On already-frontier circuits, unmapping throws away intricate multi-input algebraic packing and almost always remaps to \emph{more} LUTs than before (we verify this explicitly in Section~\ref{sec:negative}).
+\end{enumerate}
+
+At this point, a purely greedy local optimizer sees \emph{zero} legal moves that decrease $N_{\text{LUT}}$ and halts forever---even though strictly smaller, functionally identical \texttt{LUT-6} networks exist nearby in graph space.
+
+\subsection{The Freefall Paradigm: Harvesters, Moves, and Metrics}
+
+The central idea of \textbf{Freefall} is to stop treating circuit optimization as a single greedy loop and instead split it into a \textbf{two-phase dynamical system} built from three cleanly separated widget families:
+
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{Harvesters (Gravity):} Exact, fast, bit-parallel C11 solvers that strictly reduce LUT count (and edges) in native \texttt{LUT-6} space. Think of running the Harvester cascade $\mathcal{H}(G)$ as \emph{gravity}: given any circuit $G$, $\mathcal{H}(G)$ pulls it immediately down to the lowest reachable floor of its local LUT-6 basin.
+  \item \textbf{Moves (Horizontal Drift \& Small Barrier Hops):} Equivalence-preserving transformations that do \emph{not} immediately reduce LUT count. They come in two flavors:
+    \begin{enumerate}[label=(\alph*),itemsep=1pt]
+      \item \emph{Neutral Moves} ($\Delta\text{LUT} = 0$): algebraically rotate truth-table bases, swap shared bridge wires, or shift pins between sibling LUTs to reshape fanout and concentrate entropy without paying any LUT penalty.
+      \item \emph{Controlled Crystal Fission} ($\Delta\text{LUT} = +1$): deliberately clone a locked $\mathrm{fo}=3$ wire into a $\mathrm{fo}=2$ copy plus a private $\mathrm{fo}=1$ copy, temporarily paying $+1$ LUT to shatter a crystal lock so downstream Harvesters can collapse multiple gates for a net $-1$ to $-3$ LUT drop.
+    \end{enumerate}
+  \item \textbf{Metrics \& Neural Guidance (The Compass):} Blindly applying neutral moves across $10{,}000$–$550{,}000$ LUTs wastes effort and scrambles good structure. Freefall computes a $66$-dimensional continuous profile for every node (measuring Shannon entropy, fanout arrival spread, MFFC structure, don't-care reducibility, Walsh-Hadamard linearity, and tensor-geometric frustration) and feeds it into two lightweight neural models:
+    \begin{itemize}[itemsep=1pt]
+      \item A \textbf{Value Potential} $V_\theta(G)$ (a $4$-GNN ensemble) that estimates \emph{how close} a circuit state is to a deeper basin after harvesting, turning flat plateaus into a tilted landscape.
+      \item A \textbf{4-Head Causal Policy} $P_\phi(u, m)$ that predicts \emph{which specific node $u$} is most likely to unlock a real collapse under move family $m$.
+    \end{itemize}
+\end{itemize}
+
+Once Moves and Metrics nudge the DAG over a ridge or soften a crystal lock, we let go and let the circuit \textbf{freefall}: the exact Harvesters cascade automatically into a strictly deeper, formally verified LUT-6 basin (Figure~\ref{fig:freefall}).
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\small}]
+  % Axes
+  \draw[->, thick, ffSlate] (0,0) -- (14.4,0) node[below left, yshift=-3pt, font=\footnotesize\bfseries] {DAG Configuration Space (Neutral / Algebraic Coordinates)};
+  \draw[->, thick, ffSlate] (0,0) -- (0,5.0) node[above, font=\footnotesize\bfseries] {$N_{\text{LUT}}$};
+
+  % Energy / LUT landscape curve
+  \draw[very thick, ffSlate]
+    (0.4,3.7) .. controls (1.0,2.35) and (1.4,2.25) .. (2.3,2.25)
+    -- (5.3,2.25)
+    .. controls (6.0,2.25) and (6.35,3.05) .. (7.1,3.05)
+    .. controls (7.85,3.05) and (8.2,1.10) .. (9.2,0.95)
+    -- (12.0,0.95)
+    .. controls (12.7,0.95) and (13.3,1.55) .. (14.0,2.15);
+
+  % Basin A shaded
+  \fill[ffBlue!8] (1.6,2.25) rectangle (5.4,2.05);
+  \node[ffSlate, font=\footnotesize] at (3.5,1.72) {\textbf{Jammed Crystal Plateau} ($k=6$, $\mathrm{fo}\ge 3$)};
+
+  % Basin B shaded
+  \fill[ffTeal!12] (9.0,0.95) rectangle (12.1,0.75);
+  \node[ffTeal!85!black, font=\footnotesize\bfseries] at (10.55,0.42) {Deeper Certified Basin ($N_{\text{LUT}} - \Delta$)};
+
+  % State points
+  \fill[ffBlue] (2.0,2.25) circle (3.2pt) node[below left, yshift=-1pt, font=\footnotesize\bfseries, ffBlue] {$G_0$};
+  \fill[ffAmber] (5.3,2.25) circle (3.2pt);
+  \fill[ffRed] (7.1,3.05) circle (3.2pt);
+  \fill[ffTeal] (9.6,0.95) circle (3.5pt) node[above right, xshift=2pt, font=\footnotesize\bfseries, ffTeal] {$G^* = \mathcal{H}(G_t)$};
+
+  % Phase 1a: Neutral ridge walk
+  \draw[->, very thick, ffBlue, dashed] (2.15,2.48) -- (5.15,2.48);
+  \node[align=center, font=\footnotesize, ffBlue] at (3.45,3.08) {\textbf{Neutral Moves} ($\Delta\text{LUT}=0$)\\guided by $V_\theta(G)$ \& $P_\phi(u,m)$};
+
+  % Phase 1b: Controlled +1 fission
+  \draw[->, very thick, ffRed] (5.42,2.40) .. controls (5.95,2.92) .. (6.92,3.18);
+  \node[align=center, font=\footnotesize, ffRed] at (7.05,4.05) {\textbf{Move~8 Fission}\\($\Delta\text{LUT}=+1$)};
+  \draw[->, thin, ffRed!70] (7.05,3.62) -- (7.05,3.22);
+
+  % Phase 2: Freefall Harvest drop
+  \draw[->, ultra thick, ffTeal] (7.32,3.00) .. controls (8.15,2.60) and (8.55,1.50) .. (9.42,1.10);
+  \node[align=left, font=\footnotesize, ffTeal] at (10.35,2.20) {\textbf{Freefall Harvest $\mathcal{H}$}\\Exact $64$-bit Collapse\\($\Delta\text{LUT} = -2\text{ to }-k$)};
+
+  % Side annotations
+  \node[draw=ffSlate!45, fill=ffBg, rounded corners=3pt, align=left, font=\scriptsize, inner sep=5pt] at (12.15,4.10) {
+    \textbf{Search Wrappers:}\\
+    $\bullet$ Sawtooth SA + Exp3.S Bandit\\
+    $\bullet$ $3\times 3$ MAP-Elites + CC-Crossover\\
+    $\bullet$ CC Cherry-Picker (salvages\\
+    \phantom{$\bullet$ }$\Delta\text{LUT}<0$ sub-components)
+  };
+\end{tikzpicture}%
+}
+\caption{\textbf{The Two-Phase Freefall Paradigm.} Greedy local optimizers stall at $G_0$ on a flat, jammed crystal plateau ($\Delta\text{LUT}=0$ everywhere locally). Neural-guided Neutral Moves drift horizontally across equal-LUT ridges by lowering the learned GNN potential $V_\theta$, and Move~8 Controlled Fission takes a targeted $+1$-LUT step to shatter a $\mathrm{fo}=3$ crystal lock. Once the lock breaks, the exact algebraic Harvester cascade $\mathcal{H}$ pulls the circuit into a strictly deeper, Stock \texttt{ABC}-certified basin $G^*$.}
+\label{fig:freefall}
+\end{figure}
+
+\subsection{A Worked Concrete Example: Breaking a $\mathrm{fo}=3$ Crystal Lock}
+\label{sec:example}
+
+To make the crystal-lock barrier concrete, suppose an internal \texttt{LUT-6} node $u$ computes a $6$-input function $f_u(x_1,\dots,x_6)$ and fans out to three downstream \texttt{LUT-6}s $p_1, p_2, p_3$ ($\mathrm{fo}(u) = 3$), where $p_1$ has only $k(p_1)=4$ inputs while $p_2, p_3$ are saturated ($k=6$):
+
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt]
+  \item \textbf{Why greedy Harvesters stall:} Even if $p_1$ shares $4$ of $u$'s inputs (so substituting $u$ into $p_1$ yields a $6$-input function $p_1'$), $u$ itself \emph{cannot be deleted} because $p_2$ and $p_3$ still read $u$. Local substitution yields $\Delta\text{LUT}=0$ and $\Delta\text{edge}=+2$, so greedy optimizers skip it.
+  \item \textbf{Path A --- Controlled $+1$ Crystal Fission (\texttt{Move~8}):} Policy Head~0 (\texttt{Peel/Fis}) flags $u$ as a high-leverage $\mathrm{fo}=3$ crystal. \texttt{Move~8} splits $u$ into two identical copies: $u_A$ feeding $\{p_2, p_3\}$ ($\mathrm{fo}=2$) and a private copy $u_B$ feeding $\{p_1\}$ ($\mathrm{fo}=1$), temporarily costing $+1$ LUT. Immediately afterward, two things happen: (i)~$u_B$ is now a $\mathrm{fo}=1$ MFFC child of $p_1$ and collapses into $p_1$ (recovering the $+1$ LUT while exposing a new $6$-LUT truth table $p_1'$), and (ii)~$u_A$ now has $\mathrm{fo}=2$, unlocking $2$-output joint MFFC / shared-bridge Harvesters (\texttt{Move~26~v2}, \texttt{Move~32~v3}, \texttt{Move~33}) across $\{p_2, p_3\}$ that previously skipped $\mathrm{fo}\ge 3$ cones. If $\{p_2,p_3\}$ or $p_1'$ collapses even one LUT, the net change is $\Delta\text{LUT} \le -1$.
+  \item \textbf{Path B --- Zero-Overhead ODC-Secant Perturbation (\texttt{Move~15}):} What if a node $u$ has $\mathrm{fo}(u)=2$ (parents $p_1, p_2$) and $k(u)=6$, and we want to eliminate $u$ \emph{without} even paying $+1$ LUT? Inspired by border-rank secants in Arithmetic Tensor Geometry~\cite{openai2026atg}, \texttt{Move~15} tests whether adding a tiny rank-$1$ error mask $E$ (flipping $u \mapsto u' = u \oplus E$) collapses $u'$ onto an \emph{already-existing} wire $w$ in the circuit, while $p_1$ and $p_2$ absorb the discrepancy $E$ via local observability don't-cares (ODC) or by pulling in $1$ free pin from $w$'s neighborhood. When verified bit-exact over the joint support of $\{p_1, p_2\}$, $u$ disappears immediately ($\Delta\text{LUT} = -1$) with zero temporary bloat!
+\end{itemize}
+
+%==============================================================================
+\section{Formal Formulation \& System Architecture}
+\label{sec:formal}
+%==============================================================================
+
+\subsection{LUT-$K$ Networks, MFFCs, and Timing Invariants}
+
+\begin{definition}[LUT-$K$ Network]
+A $K$-feasible combinational network ($K=6$) is a DAG $G = (V_{\text{PI}} \cup V_{\text{LUT}}, E)$ where every internal node $u \in V_{\text{LUT}}$ has an ordered fanin tuple $\mathrm{FI}(u) = (x_1,\dots,x_{k(u)})$ with $0 \le k(u) \le K$ and a truth table $f_u \in \{0,1\}^{2^{k(u)}}$ encoded in a single \texttt{uint64\_t}. A designated subset $V_{\text{PO}} \subseteq V$ forms the primary outputs.
+\end{definition}
+
+Let $\mathrm{FO}(u) = \{v \in V_{\text{LUT}} : u \in \mathrm{FI}(v)\}$ and $\mathrm{fo}(u) = |\mathrm{FO}(u)| + \mathbb{I}[u \in V_{\text{PO}}]$. The \textbf{Maximum Fanout-Free Cone} $\mathrm{MFFC}(r)$ of a root $r \in V_{\text{LUT}}$ is the largest subset $C \subseteq V_{\text{LUT}}$ containing $r$ such that every node $v \in C \setminus \{r\}$ has all of its fanouts contained inside $C$: eliminating or resynthesizing $r$ frees every node in $\mathrm{MFFC}(r)$ without affecting the rest of $G$.
+
+Every real LUT ($k(u) \ge 2$, or inverting $k=1$) contributes unit delay:
+\begin{equation}
+\mathrm{arr}(u) = \begin{cases} 0 & u \in V_{\text{PI}}, \\ 1 + \max_{x \in \mathrm{FI}(u)} \mathrm{arr}(x) & u \in V_{\text{LUT}}, \end{cases}
+\qquad
+\mathrm{req}(u) = \begin{cases} L_{\max} & u \in V_{\text{PO}}, \\ \min_{v \in \mathrm{FO}(u)} (\mathrm{req}(v) - 1) & \text{otherwise}, \end{cases}
+\end{equation}
+where $L_{\max} = \max_{y \in V_{\text{PO}}} \mathrm{arr}(y)$ and the timing slack is $\mathrm{slack}(u) = \mathrm{req}(u) - \mathrm{arr}(u) \ge 0$. In \emph{Depth} mode, every transformation enforces the strict monotone invariant $\mathrm{arr}'(v) \le \mathrm{arr}(v)$ (or $\mathrm{arr}'(y) \le \mathrm{req}(y)$ on window exits), guaranteeing $L'_{\max} \le L_{\max}$.
+
+\subsection{Exact $64$-Bit Local Algebra \& Anchored E-Graph Extraction}
+
+All Freefall Harvesters execute exact Boolean synthesis over small local supports ($n_e \le 12$, truth tables $\le 4{,}096$ bits = $64$ words) without invoking an external SAT solver:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Incompletely-Specified Non-Disjoint ACD (\texttt{Move~31~v2}):} Given an $n_e$-leaf cone ($n_e \le 11$) with local care set $C(\mathbf{x})$ (derived from $4$-pass reconvergent satisfiability don't-cares \texttt{SDC} and $5$-pin observability don't-cares \texttt{ODC}~\cite{mishchenko2011scalable}) and a partition $(B, F, S)$ of bound, free, and shared leaves ($|B|+|S|\le 6$, $|F|+|S|+\mu \le 6$), two columns $c_1, c_2$ of the Ashenhurst-Curtis decomposition chart~\cite{ashenhurst1959,curtis1962,machado2020support} are incompatible iff there exists a row $r$ where both $(r,c_1)$ and $(r,c_2)$ lie in $C$ and disagree in value. Computing this $64$-bit column-incompatibility graph and coloring it with $\le 2^\mu$ colors ($\mu \in \{1,2\}$ via exact bipartite $2$-coloring / DSATUR~\cite{brelaz1979dsatur}) tests exact non-disjoint $1$-LUT and $2$-LUT realizability in microseconds.
+  \item \textbf{Core-Projected Multi-Output Bridges (\texttt{Move~32~v3}):} Given $m \in \{2,3,4\}$ sibling LUTs sharing a core support $C$ ($|C| \le 10$) plus up to $5$ private variables per output, we project each output over its private variables into $2^{|P_i|}$ cofactor masks (\texttt{uint32\_t}) over $C$ and hash candidate shared $6$-LUT bridges $h(B)$ ($B \subseteq C, |B|\le 6$) globally across the DAG to discover canonical common subexpressions invisible to single-output MFFC sweeps.
+  \item \textbf{Anchored \texttt{\{XOR, AND, NOT, MUX\}} Equality-Saturation E-Graph (\texttt{egraph\_lut6\_c11}):} On convex $8$–$45$-LUT windows, we decompose each \texttt{LUT-6} into compact \texttt{\{XOR, AND, NOT, MUX\}} nodes and saturate an e-graph~\cite{willsey2021egg} under associative, distributive, absorption, and $\mathbb{F}_2$ ring-bridge identities:
+  \begin{equation}
+    \mathrm{MUX}(s, t, f) \;\longleftrightarrow\; f \oplus \bigl(s \land (t \oplus f)\bigr), \qquad
+    (x \land y) \oplus (x \land z) \;\longleftrightarrow\; x \land (y \oplus z).
+  \end{equation}
+  Every union and candidate cut is guarded by a $64$-bit random-simulation soundness assertion ($\mathrm{sim}[c_1] = \mathrm{sim}[c_2]$). Crucially, naive min-depth Bellman-Ford e-class ranking can evict original $6$-LUT cuts behind shattered $2$-input trees, bloating LUT count $3\times$. We resolve this with \textbf{Original-LUT-Anchored Acyclic Ranking}:
+\end{itemize}
+
+\begin{proposition}[Zero-Bloat Acyclic E-Graph Extraction]
+Assign every PI/constant e-class rank $0$, every canonical e-class $c$ representing an original BLIF gate $u$ (in topological order) rank $\mathrm{rk}(c) = 10 \cdot \bigl(1 + \max_{j} \mathrm{rk}(c_{\mathrm{in}_j(u)})\bigr)$ if unranked, and relax all remaining intermediate e-classes by Bellman-Ford over e-nodes while preserving original anchors. Seeding every original \texttt{LUT-6} cut into its e-class's cut set ensures that: (1) all cuts obey strict rank monotonicity $\mathrm{rk}(\text{leaf}) < \mathrm{rk}(c)$ (guaranteeing an acyclic output DAG), and (2) $4$-pass area-flow direct $K=6$ cut extraction~\cite{mishchenko2007priority} is monotonically bounded by $N'_{\text{LUT}} \le N_{\text{LUT}}$.
+\end{proposition}
+
+\subsection{Convex Hot-Window Surgery for Giant Networks ($15\text{k}$–$557\text{k}$ LUTs)}
+
+Running multi-cycle GNN search directly over $557{,}000$ LUTs is unnecessarily slow when gains are localized. Instead, \texttt{hot\_window\_surgery.py} extracts pairwise-disjoint, MFFC-closed, strictly \textbf{convex} windows $W \subset V_{\text{LUT}}$ ($|W| \approx 300$–$1{,}200$ LUTs) around crystal-rich hotspots, optimizes each window in parallel with full-intensity \texttt{GNN-10.2 + Policy-4H + Fission + Harvesters}, verifies each winning window locally via Stock \texttt{ABC} \texttt{cec -n} ($0.1$–$3\text{s}$), and splices all winners back into the giant circuit (Figure~\ref{fig:hotwin}).
+
+\begin{theorem}[Convex Splicing Acyclicity \& Global Timing Safety]
+Let $W \subseteq V_{\text{LUT}}$ be a \emph{convex} sub-DAG of $G$ (i.e., for any $u, v \in W$, every directed path $u \leadsto v$ in $G$ lies entirely inside $W$), with boundary inputs $I_W = \{x \notin W : \exists u \in W,\, x \in \mathrm{FI}(u)\}$ and boundary outputs $O_W = \{u \in W : u \in V_{\text{PO}} \lor \mathrm{FO}(u) \not\subseteq W\}$. Replacing $W$ by any acyclic \texttt{LUT-6} DAG $W'$ over $(I_W, O_W)$ that is functionally equivalent on $O_W$ produces a globally acyclic, functionally equivalent network $G'$. Moreover, if propagating global arrivals $\mathrm{arr}_G[I_W]$ through $W'$ satisfies $\mathrm{arr}'(y) \le \mathrm{req}_G[y]$ for every $y \in O_W$, then $L_{\max}(G') \le L_{\max}(G)$.
+\end{theorem}
+
+\begin{proof}
+Suppose $G'$ contained a cycle. Because both $G\setminus W$ and $W'$ are acyclic, any cycle must exit $W'$ at some $y \in O_W$, traverse $G \setminus W$, and re-enter $W'$ at some $x \in I_W$. That implies a directed path $y \leadsto x \to w$ in $G$ connecting $y, w \in W$ through external vertices $x \notin W$, contradicting the convexity of $W$. For timing, every external path passing through $W'$ enters at $x \in I_W$ with arrival $\mathrm{arr}_G(x)$ and exits at $y \in O_W$ with $\mathrm{arr}'(y) \le \mathrm{req}_G(y)$, so no downstream required time is violated and $L_{\max}(G') \le L_{\max}(G)$.
+\end{proof}
+
+\paragraph{Backward-First Convexity Closure.} Computing the convex hull of a seed window $W$ by forward BFS first explodes on high-fanout primary inputs in shallow giants like \texttt{sin\_depth} ($557\text{k}$ LUTs, $8\text{L}$). Because every \texttt{LUT-6} has bounded in-degree $\le 6$, running backward TFI BFS first (pruned by topological index $\ge \min_{W}\mathrm{tp}$ and arrival $\ge \min_{W}\mathrm{arr}$), followed by forward BFS strictly restricted to the backward set, cuts window extraction on \texttt{sin\_depth} from $69.5\text{s} \to 19\text{s}$ ($3.4\times$ faster) with zero lost windows. Global boundary bounds $(\mathrm{arr}_G[I_W], \mathrm{req}_G[O_W], \mathrm{ext\_fo}[O_W])$ are passed directly into \texttt{freefall\_gnn\_v10} via a \texttt{--bounds} sidecar file so every internal neural move respects true global slack.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\footnotesize}]
+  % Giant DAG background
+  \draw[rounded corners=8pt, fill=ffBg, draw=ffSlate!50, thick] (0,0) rectangle (14.4,4.35);
+  \node[ffSlate, font=\footnotesize\bfseries, anchor=north west] at (0.25,4.18) {Giant \texttt{LUT-6} Circuit $G$ ($15\text{k}$--$557\text{k}$ LUTs)};
+
+  % Left TFI
+  \node[draw=ffSlate!60, fill=white, rounded corners=4pt, minimum width=1.9cm, minimum height=1.75cm, align=center] (tfi) at (1.5,1.55) {Global TFI\\$\mathrm{arr}_G[I_W]$};
+
+  % Convex window W
+  \node[draw=ffBlue, very thick, fill=ffBlue!8, rounded corners=6pt, minimum width=3.1cm, minimum height=2.05cm, align=center] (win) at (5.1,1.55) {\textbf{Convex Window $W$}\\$|W|\approx 300\text{--}1200$\\MFFC-closed\\(\texttt{bwd}-first hull)};
+
+  % Right TFO
+  \node[draw=ffSlate!60, fill=white, rounded corners=4pt, minimum width=1.9cm, minimum height=1.75cm, align=center] (tfo) at (8.7,1.55) {Global TFO\\$\mathrm{req}_G[O_W]$};
+
+  % Arrows inside G
+  \draw[->, thick, ffSlate] (tfi.east) -- node[above, font=\scriptsize] {$I_W$} (win.west);
+  \draw[->, thick, ffSlate] (win.east) -- node[above, font=\scriptsize] {$O_W$} (tfo.west);
+
+  % Forbidden bypass arrow cleanly below title and above W!
+  \draw[->, dashed, thick, ffRed!80] (6.15,2.62) .. controls (5.75,3.25) and (4.45,3.25) .. (4.05,2.62);
+  \node[ffRed, font=\scriptsize\bfseries] at (5.1,3.35) {$\times$ No external $O_W \leadsto I_W$ cycle (Convexity)};
+
+  % Sidecar optimization box
+  \node[draw=ffTeal, very thick, fill=ffTeal!8, rounded corners=5pt, minimum width=3.7cm, minimum height=2.75cm, align=left] (opt) at (12.25,1.80) {
+    \textbf{Parallel Window Surgery:}\\
+    1. Export $W$ + \texttt{--bounds}\\
+    2. \texttt{GNN-10.2 + Policy-4H}\\
+    \phantom{2. }+ Fission + Harvesters\\
+    3. Check $\mathrm{arr}'(O_W)\le\mathrm{req}_G$\\
+    4. Local \texttt{ABC cec -n} ($0.2\text{--}3\text{s}$)\\
+    5. Splice $W'\!\Rightarrow$ Global \texttt{\&cec}
+  };
+
+  \draw[->, thick, ffTeal] (tfo.east) -- (opt.west);
+\end{tikzpicture}%
+}
+\caption{\textbf{Convex Hot-Window Neural Surgery (\texttt{tool/hot\_window\_surgery.py}).} Disjoint convex sub-DAGs are extracted via \texttt{bwd}-first convexity closure, optimized in parallel with exact global boundary timing (\texttt{--bounds}), locally verified via Stock \texttt{ABC} \texttt{cec -n}, and spliced back with guaranteed global acyclicity and zero depth regression.}
+\label{fig:hotwin}
+\end{figure}
+
+\subsection{Neural Potential \texttt{GNN-10.2} and $98$-D $4$-Head Causal Policy \texttt{Policy-4H}}
+\label{sec:neural}
+
+Every node $u \in V_{\text{LUT}}$ is encoded as a $66$-dimensional feature vector $\mathbf{x}_u \in \mathbb{R}^{66}$ spanning six domains (detailed in Section~\ref{sec:metrics}). Our neural engine (\texttt{tool/src/freefall\_gnn\_v10.c}) implements a $4$-member dual-head (Size / Depth) Message-Passing Neural Network~\cite{gilmer2017mpnn} directly in pure C11 with zero external ML dependencies:
+\begin{align}
+\mathbf{h}_u^{(1)} = \tanh\!\Biggl(
+  &W_{\text{self}}\mathbf{x}_u
+  + W_{\text{in}}\frac{1}{|\mathrm{FI}(u)|}\!\sum_{v\in\mathrm{FI}(u)}\!\mathbf{x}_v \nonumber\\
+  &+ W_{\text{out,mean}}\frac{1}{|\mathrm{FO}(u)|}\!\sum_{w\in\mathrm{FO}(u)}\!\mathbf{x}_w
+  + W_{\text{out,max}}\max_{w\in\mathrm{FO}(u)}\mathbf{x}_w
+  + \mathbf{b}
+\Biggr),
+\end{align}
+where $\mathbf{h}_u^{(1)} \in \mathbb{R}^{32}$ and the explicit fanout max-pooling term $W_{\text{out,max}}$ (with exact argmax backpropagation) captures sharp critical-path and fanout-bottleneck signals that mean-pooling washes out. A second readout layer aggregates per-node potentials $V_\theta(G) = \frac{1}{|V|}\sum_u v_{\text{head}}(\mathbf{h}_u^{(1)})$ with ensemble uncertainty $\sigma_V(G)$ (used for UCB exploration).
+
+\paragraph{Exact $1$-Hop Incremental \texttt{z\_pre} Cache.} Re-evaluating a full GNN over $10{,}000$ nodes on every candidate neutral move would break $O(N)$ scaling. Instead, \texttt{freefall\_gnn\_v10.c} maintains each node's pre-activation vector $\mathbf{z}_{\text{pre}}[u]$ and fanout max-pool argmax cache, updating only the touched node and its exact $1$-hop neighbors (\texttt{add\_1hop\_zpre\_delta}) in $O(\mathrm{deg})$ time per move---eliminating $1$-hop $\Delta V$ scoring drift while evaluating thousands of candidate moves per second.
+
+\paragraph{TD($\gamma=0.85$) Pairwise Ranking \& Zero-Leakage Validation.} We train the $4$-GNN ensemble on $335$ rollout snapshots ($977$ pairwise comparisons, $797$ train / $180$ strictly held-out unseen-circuit validation pairs, weight decay $0.06$) using temporal-difference discounted returns ($\gamma=0.85$)~\cite{sutton1988td} with true post-harvest edge tiebreakers. Notably, our newly engineered fanout-arrival-spread feature \texttt{foArrSp} emerged as the single strongest learned weight ($-0.20$) on the Depth head, and Member~$4$ reached $60.0\%$ grouped-val ranking accuracy on strictly unseen circuits.
+
+\paragraph{Role-Conditioned $4$-Head Causal Policy $P_\phi(u, m)$.} Rather than scoring all move types with one node-importance scalar, \texttt{Policy-4H} takes the $98$-D concatenated embedding $[\mathbf{x}_u,\, \bar{\mathbf{h}}_u^{(1)}]$ (raw $66$-D features plus $32$-D ensemble-mean GNN embedding) and outputs four specialized causal probabilities predicting whether applying move family $m$ at node $u$ leads to a post-harvest LUT collapse (Figure~\ref{fig:neural}). Trained on $480{,}050$ nodes ($389{,}884$ train / $90{,}166$ strictly unseen validation nodes across held-out circuits; see \texttt{training/splits.json}), Table~\ref{tab:policy} documents the monotonic jump across our four policy iterations under strict zero-leakage validation.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[every node/.style={font=\footnotesize}]
+  \node[draw=ffSlate, fill=ffBg, rounded corners=4pt, minimum width=2.2cm, minimum height=1.5cm, align=center] (feat) at (0,0) {\textbf{66-D Node}\\Features $\mathbf{x}_u$\\(Ent, MFFC,\\ODC, ETG/ATG)};
+  \node[draw=ffBlue, very thick, fill=ffBlue!8, rounded corners=4pt, minimum width=2.7cm, minimum height=1.7cm, align=center] (mpnn) at (3.4,0) {\textbf{GNN-10.2 MPNN}\\$W_{\text{self}}, W_{\text{in}}$\\$W_{\text{out,mean}} + W_{\text{out,max}}$\\(1-hop \texttt{z\_pre} cache)};
+  \node[draw=ffTeal, very thick, fill=ffTeal!10, rounded corners=4pt, minimum width=2.4cm, minimum height=0.95cm, align=center] (val) at (7.3,0.95) {\textbf{Dual Value Head}\\$V_{\text{size}}(G),\, V_{\text{depth}}(G)$\\+ Ensemble $\sigma_V$};
+  \node[draw=ffAmber, very thick, fill=ffAmber!10, rounded corners=4pt, minimum width=2.9cm, minimum height=1.25cm, align=center] (pol) at (7.55,-0.85) {\textbf{Policy-4H} ($98$-D $[\mathbf{x}_u,\bar{\mathbf{h}}_u]$)\\H0: Peel/Fis ($4.43\times$)\\H1: Bridge/Diam ($4.60\times$)\\H2: Ash-fo1 \;\; H3: Rebind};
+  \node[draw=ffRed, very thick, fill=ffRed!7, rounded corners=4pt, minimum width=2.6cm, minimum height=1.8cm, align=center] (act) at (11.55,0) {\textbf{Targeted Search}\\Top-$f$ nodes per head\\Neutral + Move~8 Fis\\$\Downarrow$\\Exact Harvesters $\mathcal{H}$};
+
+  \draw[->, thick, ffSlate] (feat.east) -- (mpnn.west);
+  \draw[->, thick, ffBlue] (mpnn.east) -- ++(0.35,0) |- (val.west);
+  \draw[->, thick, ffBlue] (mpnn.east) -- ++(0.35,0) |- (pol.west);
+  \draw[->, dashed, ffSlate] (feat.south) -- ++(0,-1.15) -| node[pos=0.25, below, font=\scriptsize, ffSlate] {raw $66$-D skip connection} (pol.south);
+  \draw[->, thick, ffTeal] (val.east) -- ++(0.35,0) |- ($(act.west)+(0,0.45)$);
+  \draw[->, thick, ffAmber] (pol.east) -- ++(0.2,0) |- ($(act.west)+(0,-0.45)$);
+\end{tikzpicture}%
+}
+\caption{\textbf{Freefall Neural Guidance Pipeline (\texttt{GNN-10.2 + Policy-4H}).} Each node's $66$-D feature vector passes through the $4$-GNN ensemble with fanout max-pooling to produce both the global basin-proximity potential $V_\theta(G)$ and $98$-D concatenated embeddings $[\mathbf{x}_u, \bar{\mathbf{h}}_u]$ feeding the $4$-head causal move policy $P_\phi(u,m)$.}
+\label{fig:neural}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Zero-Leakage Unseen-Circuit Policy Progression} ($90{,}166$ validation nodes from strictly held-out benchmark circuits). Conditioning on $98$-D $[\mathbf{x}_u, \bar{\mathbf{h}}_u]$ with role-specific causal heads lifts Top-$10\%$ recall to $4.60\times$ random and captures $77.4\%$ of causal collapse targets in the top $20\%$ of nodes.}
+\label{tab:policy}
+\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Policy Version} & \textbf{Input / Head} & \textbf{Split} & \textbf{Val Top-10\% (Lift)} & \textbf{Val Top-20\%} \\
+\midrule
+\texttt{Policy v9} & $60$-D single head & Random & $24.9\%$ ($2.49\times$) & --- \\
+\texttt{Policy v9.2} & $60$-D bug-free single head & Circuit-grouped & $30.0\%$ ($3.00\times$) & $53.6\%$ \\
+\texttt{Policy v10} & $66$-D MFFC/Peel/Core single head & Circuit-grouped & $30.6\%$ ($3.06\times$) & $54.1\%$ \\
+\midrule
+\textbf{\texttt{Policy-4H} (Head 0)} & $98$-D $[\mathbf{x}_u,\bar{\mathbf{h}}_u]$ --- \texttt{Peel / Fission} & Circuit-grouped & \textbf{44.3\% (4.43$\times$)} & \textbf{74.8\%} \\
+\textbf{\texttt{Policy-4H} (Head 1)} & $98$-D $[\mathbf{x}_u,\bar{\mathbf{h}}_u]$ --- \texttt{Bridge / Diamond} & Circuit-grouped & \textbf{46.0\% (4.60$\times$)} & \textbf{77.4\%} \\
+\textbf{\texttt{Policy-4H} (Head 2)} & $98$-D $[\mathbf{x}_u,\bar{\mathbf{h}}_u]$ --- \texttt{Ash-fo1} & Circuit-grouped & \textbf{39.1\% (3.91$\times$)} & \textbf{76.4\%} \\
+\texttt{Policy-4H} (Head 3) & $98$-D $[\mathbf{x}_u,\bar{\mathbf{h}}_u]$ --- \texttt{Rebind} & Circuit-grouped & $17.0\%$ ($1.70\times$) & $30.3\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%==============================================================================
+\section{Annotated Widget Catalog: Harvesters, Moves, Metrics \& Wrappers}
+\label{sec:widgets}
+%==============================================================================
+
+Freefall ships $18$ active production pure-C11 engines in \texttt{tool/src/} alongside $4$ Python orchestrators and $3$ verification utilities in \texttt{tool/}. Below we annotate each widget with its intuitive human description, formal mechanism, and prior-art attribution.
+
+\subsection{Harvesters (Exact Discrete Collapse Engines)}
+
+\begin{description}[leftmargin=1.2em,style=nextline,itemsep=4pt]
+  \item[\texttt{move25\_v2b\_nd\_mffc\_c11} --- Exhaustive Non-Disjoint Star MFFC Harvester]
+  \emph{Intuition:} Looks at a small local ``star'' of $1$ to $5$ private LUTs feeding one root ($n_e \le 11$ boundary wires) and checks whether the entire star can be re-packed into strictly fewer $6$-LUTs using shared inputs, preferring zero-slack-burn cuts first in Depth mode.
+  \emph{Prior Art:} Generalizes classical Ashenhurst-Curtis functional decomposition~\cite{ashenhurst1959,curtis1962,scholl2001functional} and support-reducing FPGA decomposition~\cite{machado2020support} with bit-parallel non-disjoint cut enumeration~\cite{mishchenko2008boolean}.
+
+  \item[\texttt{move25\_v4\_bistar\_c11} --- $2$-Bit-Peeling Bi-Star MFFC Harvester]
+  \emph{Intuition:} When a single wire cannot separate a cone, peels \emph{two} intermediate wires ($2+1+1$ bi-star topology) simultaneously, breaking $4$-to-$3$ and $5$-to-$3$ MFFC bottlenecks.
+  \emph{Prior Art:} Multi-wire ($\mu=2$) Ashenhurst-Curtis decomposition~\cite{curtis1962,scholl2001functional}.
+
+  \item[\texttt{move26\_v2\_joint\_mffc\_c11} --- Asymmetric $2$- and $3$-Output Joint MFFC Harvester]
+  \emph{Intuition:} Solves $2$ or $3$ nearby outputs \emph{together} ($n_e \le 10$)---covering parent-child pairs ($r_1 \to r_2$), $\mathrm{fo}=3$ cones, and low-fanout siblings---so a single newly synthesized helper LUT can serve multiple outputs simultaneously.
+  \emph{Prior Art:} Multi-output functional decomposition and exact local window resynthesis (cf.\ \texttt{eSLIM}~\cite{reichl2024eslim} and SAT-based multi-output area recovery~\cite{schmitt2018satlut}), executed algebraically in $64$-bit words without SAT overhead.
+
+  \item[\texttt{move27\_free\_catalyst\_mffc\_c11} \& \texttt{move28\_joint\_freecat\_c11} --- Single- \& Multi-Output Free-Catalyst Harvesters]
+  \emph{Intuition:} Before paying for a brand-new helper LUT, scans wires that \emph{already exist} in the circuit nearby and asks: ``Can we borrow this existing wire for free as a catalyst to simplify our target cone?'' \texttt{Move~27} solves $1$-output cones; \texttt{Move~28} solves $\mathrm{fo} \in \{2,3,4\}$ cones jointly.
+  \emph{Prior Art:} Extends Boolean resubstitution~\cite{mishchenko2006dag,mishchenko2011scalable} and simulation-guided divisor mining~\cite{lee2022simulation} directly in native \texttt{LUT-6} truth-table space.
+
+  \item[\texttt{move29\_wide12\_tree\_mffc\_c11} --- Wide $12$-Leaf Tree MFFC Harvester]
+  \emph{Intuition:} Reaches wider cones of up to $12$ boundary leaves ($4{,}096$-row truth tables) by factoring disjoint $64$-bit kernels across multi-branch trees.
+  \emph{Prior Art:} Wide-support disjoint/non-disjoint decomposition~\cite{scholl2001functional,machado2020support}.
+
+  \item[\texttt{move31\_v2\_sdc\_odc\_c11} --- Exact $11$-Leaf Bipartite-Coloring \texttt{SDC+ODC} Harvester]
+  \emph{Intuition:} Computes which input combinations can \emph{never happen} (satisfiability don't-cares, \texttt{SDC}) and which output errors \emph{cannot be seen} downstream (observability don't-cares, \texttt{ODC}), then solves the resulting incompletely-specified decomposition via exact $64$-bit bipartite graph coloring, plus $3$-wave multi-hop free catalysts.
+  \emph{Prior Art:} Builds directly on don't-care-based resynthesis (\texttt{mfs2}~\cite{mishchenko2011scalable}), incompletely-specified ACD~\cite{scholl2001functional}, and graph-coloring column minimization~\cite{brelaz1979dsatur}.
+
+  \item[\texttt{move32\_v3\_core\_brot\_c11} --- Core-Projected Multi-Output Bridge CSE Harvester (\& Rotator)]
+  \emph{Intuition:} Finds $2$–$4$ outputs that share a common core of $\le 10$ inputs (even when each output also has up to $5$ private inputs of its own), projects away the private inputs via \texttt{uint32\_t} cofactor masks, and discovers canonical shared $6$-LUT bridges across the whole DAG. Also provides a \texttt{--rotate} neutral basis-rotation mode.
+  \emph{Prior Art:} Multi-output common-subexpression extraction and Boolean factoring~\cite{mishchenko2008boolean,amaru2018improvements}, combined with cofactor-projected hashing.
+
+  \item[\texttt{move33\_fanout\_peel\_collapse\_c11} --- Partial Fanout-Peeling \& Lookahead Collapse Harvester]
+  \emph{Intuition:} Attacks $\mathrm{fo}\in\{2,3,4\}$ nodes by ``peeling'' off one consumer (rewiring it around the locked node) and immediately checking via $1$-step lookahead whether the remaining lowered-fanout cone collapses. Also includes a \texttt{--neutral} crystal-melting mode.
+  \emph{Prior Art:} Inspired by multi-step structural resubstitution and lookahead MFFC expansion~\cite{mishchenko2011scalable,amaru2018improvements}.
+
+  \item[\texttt{move34\_triple\_index\_joint\_c11} --- $3$-Leaf-Triple Inverted-Index Non-Local Harvester]
+  \emph{Intuition:} High-fanout buses (like shared operand bits in multipliers) are invisible to standard low-fanout neighbor walks. \texttt{Move~34} builds an inverted index over $3$-input triples to find non-local pairs of LUTs sharing rich structure regardless of bus fanout, then runs exact $2$-output joint MFFC fusion.
+  \emph{Prior Art:} Structural hashing and non-local divisor indexing~\cite{lee2022simulation,barb2026polylut}.
+
+  \item[\texttt{move15\_border\_secant\_c11} --- ATG Border-Rank / ODC-Secant Perturbation \& Crossing Cut Harvester]
+  \emph{Intuition:} Implements the zero-overhead secant move from Section~\ref{sec:example}: tests whether flipping a small error mask $u \mapsto u \oplus E$ lets an existing wire replace $u$ while $\mathrm{fo}\le 2$ parents absorb $E$ via ODC (strictly \texttt{arr}-safe in Depth mode), paired with $2$-hop parent-pair ODC pin-trimming and \texttt{Move~13} crossing midpoint cuts.
+  \emph{Prior Art:} Motivated by border-rank secants and Two-Error identities in OpenAI's \emph{Arithmetic Tensor Geometry}~\cite{openai2026atg} and \emph{Euclidean Tensor Geometry}~\cite{openai2026euclidean}, instantiated as exact local Boolean ODC perturbation.
+
+  \item[\texttt{egraph\_lut6\_c11} --- Anchored \texttt{\{XOR,AND,NOT,MUX\}} Equality-Saturation E-Graph Harvester]
+  \emph{Intuition:} Re-expresses a $8$–$45$-LUT convex window as an equality-saturation graph of \texttt{XOR}, \texttt{AND}, \texttt{NOT}, and \texttt{MUX} gates, simultaneously explores thousands of equivalent algebraic forms (including $\mathbb{F}_2$ ring-bridge rewrites between \texttt{MUX} and \texttt{XOR+AND}), and extracts the minimum-LUT shared $K=6$ cut cover anchored on the original \texttt{LUT-6} DAG so it never bloats.
+  \emph{Prior Art:} Combines equality saturation (\texttt{egg}~\cite{willsey2021egg}) and e-graph datapath rewriting (\texttt{ROVER}~\cite{coward2022rover}) with priority-cut $K$-LUT area-flow mapping~\cite{mishchenko2007priority}.
+
+  \item[\texttt{level\_breaker\_v7\_c11} --- Homotopy Stress + Shared-Set Delay-ACD + Tripod Depth Harvester]
+  \emph{Intuition:} Specifically targets critical paths: computes a continuous homotopy stress weight $\lambda_e$ along timing-tight edges and applies a $4$-tier cascade (1-LUT, 1-wire and 2-wire shared-set Delay-ACD, and $3$-site Tucker tripod decomposition) to cut levels or shed LUTs on critical cones.
+  \emph{Prior Art:} Delay-oriented functional decomposition~\cite{machado2020support} and $3$-site tensor/tripod decompositions~\cite{landsberg2012tensors,openai2026atg}.
+
+  \item[\texttt{etg\_cat0\_c11}, \texttt{move17\_pencil\_multiout\_c11}, \texttt{move20\_v3\_catalyst\_c11} --- Non-Local Spectral, Pencil \& Catalyst Harvesters]
+  \emph{Intuition:} \texttt{etg\_cat0} embeds the entire DAG in $\mathbb{R}^8$ via Weiszfeld geometric-median sweeps and uses $10$-bit hyperplane LSH to find $>2$-hop non-local \texttt{2-to-1} pin compressions; \texttt{move17} factors multi-output linear pencils; \texttt{move20\_v3} performs deep catalyst-assisted $2$-LUT swaps.
+  \emph{Prior Art:} CAT(0) mean-width / Weiszfeld geometry~\cite{openai2026euclidean}, spectral/LSH partitioning~\cite{hagen1992spectral}, and matrix-pencil / catalyst resubstitution~\cite{barb2026polylut}.
+\end{description}
+
+\subsection{Moves (Neutral Ridge-Walking \& Controlled Fission)}
+
+Inside \texttt{tool/src/freefall\_gnn\_v10.c} (and \texttt{freefall\_gnn\_v7.c} as a $54$-D diversity arm), the neural agent chooses among targeted neutral and barrier-hopping Moves at nodes prioritized by \texttt{Policy-4H}:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Neural Neutral Moves (\texttt{Move~1–6B}):} Equal-LUT truth-table basis rotations, $\mathrm{fo}=1$ Ashenhurst-Curtis re-factorings (\texttt{Ash-fo1}), $2$-output diamond swaps, sibling pin rebindings, and \texttt{Move~6B} core-projected bridge insertions, accepted via Metropolis simulated annealing~\cite{kirkpatrick1983sa} on $\Delta V_\theta(G) - \beta \sigma_V(G)$.
+  \item \textbf{Controlled $+1$ LUT Crystal Fission (\texttt{Move~8}, \texttt{--fission K}):} Splits up to $K$ high-policy $\mathrm{fo}=3$ crystal nodes per rollout into $\mathrm{fo}=2 + \mathrm{fo}=1$ copies (Section~\ref{sec:example}), using collision-safe \texttt{fis\_\%d\_\%d} naming across multi-cycle runs. Conceptually related to controlled node-splitting / ``plus-transitions'' in exact circuit search~\cite{reichl2024eslim} and ZX unfusions~\cite{kissinger2020zx}.
+  \item \textbf{Standalone Neutral Modes:} \texttt{move32\_v3 --rotate} (stochastic core-bridge rotation) and \texttt{move33 --neutral} (stochastic fanout-peel melting) serve as independent arms inside the search bandit.
+\end{itemize}
+
+\subsection{Metrics (The \texorpdfstring{$66$}{66}-D Continuous Node Feature Spectrum)}
+\label{sec:metrics}
+
+Every node $u \in V_{\text{LUT}}$ is characterized by $66$ normalized continuous features grouped into six families:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Information-Theoretic \& Influence ($10$-D):} Shannon output entropy $H(u)$, variance, total/min Boolean variable influence $\sum_i \mathrm{Inf}_i(f_u)$~\cite{odonnell2014analysis}, total correlation, spectral entropy, and spectral degree.
+  \item \textbf{Fanout, Timing \& Crystal Mechanics ($22$-D):} $\sqrt{\mathrm{fo}}$, $k/6$, $\mathbb{I}[\mathrm{fo}\in\{1,2,3\}]$, fanin/fanout averages, slack, criticality, sibling overlap, $k=6$ saturation, and our six \texttt{v10.2} crystal-peeling features (\texttt{mffcSz}, \texttt{minFoFr}, \texttt{maxFoFr}, \texttt{peelFrc}, \texttt{sibCore}, and \textbf{\texttt{foArrSp}}---fanout arrival spread, the $\#1$ learned feature on the Depth head).
+  \item \textbf{Care-Set \& ODC Reducibility ($6$-D):} $1$-hop and $2$-hop observability, reconvergence density, care-set entropy $H_{\text{care}}$, ODC pin-drop potential, and liquidity~\cite{mishchenko2011scalable}.
+  \item \textbf{Walsh-Hadamard \& Algebraic Structure ($10$-D):} ANF degree $d_{\text{ANF}}$, affinity indicator, max Chow parameter, Chow skew, max degree-$2$ Walsh coefficient, linear subspace dimension $\dim L(f_u)$~\cite{odonnell2014analysis}, $\Phi_{\text{pack}}$, $\Phi_{\text{fo3}}$, critical fanin count, and arrival gap.
+  \item \textbf{ETG CAT(0) \& Gromov Geometry ($8$-D):} Weiszfeld mean-width $W_u$, CAT(0) frustration $\rho_{\text{med}}(u)$, grid alignment, input spread, Gromov hyperbolicity, and median gap~\cite{openai2026euclidean}.
+  \item \textbf{ATG $2$-Adic \& Attribution Features ($10$-D):} $2$-adic valuation $\nu_2(\hat{f})$ of Walsh spectra, dual-error residual, Newton slope, algebraic symmetry, border-rank gap, attribution influence, and mode flag~\cite{openai2026atg}.
+\end{enumerate}
+
+\subsection{Orchestrators, Quality-Diversity Search \& Formal Verifiers}
+
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{\texttt{tool/freefall.py}:} Unified CLI wrapping four profiles (\texttt{drain}, \texttt{wave}, \texttt{giant}, \texttt{egraph}) with optional \texttt{--verify}.
+  \item \textbf{\texttt{tool/wave\_search.py} (Wave 9 Search):} Combines sawtooth simulated annealing ($T: 0.95 \to 0.00$)~\cite{kirkpatrick1983sa}, a calibrated non-stationary \texttt{Exp3.S} multi-armed bandit~\cite{auer2002exp3} over $8$ complementary arms (scored consistently after fast harvest), a \textbf{Connected-Component (CC) Cherry-Picker} that extracts strictly $\Delta\text{LUT}<0$ closed diff components out of net-uphill rollouts, and a \textbf{$3\times 3$ MAP-Elites} quality-diversity archive~\cite{mouret2015mapelites} binned by $(\text{fo3\_frac},\, \text{structural\_distance})$ with CC-Crossover restarts. Inspired by value+policy search~\cite{silver2016alphago,silver2017alphazero}.
+  \item \textbf{\texttt{tool/hot\_window\_surgery.py} \& \texttt{tool/egraph\_window\_opt.py}:} Parallel convex-window drivers scaling neural surgery and E-Graph extraction to $15\text{k}$–$557\text{k}$-LUT circuits with local \texttt{cec -n} gating and exact boundary timing checks.
+  \item \textbf{\texttt{tool/verify/} \& \texttt{tests/test\_soundness.py}:} \texttt{certify\_hyp\_fast.py} decomposes large diffs into independent closed CCs and proves them via Stock \texttt{ABC} GIA \texttt{\&cec} using TCP-style AIMD dynamic batching ($64$–$256$ CCs in $5$–$15\text{s}$ on $557\text{k}$-LUT circuits); \texttt{patch\_preserve\_blif.py} enforces strict PI/PO naming invariants; \texttt{audit\_records.sh} audits all $19$ certified BLIFs; and \texttt{tests/test\_soundness.py} (\texttt{make test}) verifies all $18$ production binaries across $4$ convex fixtures in both \texttt{size} and \texttt{depth} modes ($144/144$ checks in $16.5\text{s}$).
+\end{itemize}
+
+\subsection{Archived Generations \& Honest Negative Results}
+\label{sec:negative}
+
+Thirty-four earlier prototypes (\texttt{v1–v5} GNNs, \texttt{zerosat}, \texttt{ib4}, \texttt{k25\_cegar}, \texttt{move5–14}, \texttt{move22}, \texttt{move30}, \texttt{move32\_v2}, \texttt{barrier\_gadget\_opt.py}, and MCTS) are preserved in \texttt{archive/} for provenance (Table~\ref{tab:archive}). Two cross-domain hypotheses produced decisive, informative negative results:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Barrier Gadgetization (\texttt{T2.4}, \texttt{archive/scripts/barrier\_gadget\_opt.py}):} Inspired by AlphaTensor-Quantum gadgetization~\cite{ruiz2025alphatensorq} and ZX phase teleportation~\cite{kissinger2020zx}, we linearized locked $\mathrm{fo}\ge 3$ barrier wires $b$ by exact Shannon cofactoring ($W|_{b=0}$ and $W|_{b=1}$ sharing $\mathrm{TFI}(b)$), running our full Harvester cascade jointly on both branches to expose cross-branch CSE, and re-merging outputs via $\mathrm{MUX}(b, y_0, y_1)$. Across $257$ barrier windows on $10$ frontier circuits, it yielded \textbf{$0$ wins}: duplicating the entire TFO cone ($2\times$ LUTs plus one MUX per exit) requires $>50\%$ per-branch shrinkage just to break even on saturated \texttt{LUT-6}s. By contrast, \texttt{Move~8} Fission pays only $+1$ LUT and \texttt{Move~15} ODC-Secant pays $0$ LUTs.
+  \item \textbf{Localized MFFC Unmap$\to$\texttt{ABC}$\to$Remap (\texttt{T2.3a}, \texttt{archive/scripts/mffc\_window\_resynth.py}):} Extracting $1{,}079$ side-exit-preserving convex windows ($15$–$65$ LUTs) across $12$ frontier circuits and applying Stock \texttt{ABC}'s full AIG resynthesis + remapping suite (\texttt{dch; dsdb; if -K 6; mfs2}) produced \textbf{$0$ wins}---confirming empirically that native \texttt{LUT-6} Harvesters plus anchored E-Graph extraction outperform unmap/remap even on isolated $50$-LUT subcircuits.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Summary of Archived \texttt{v1–v5} Widgets \& Audited Negative Results} (preserved in \texttt{archive/}).}
+\label{tab:archive}
+\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+\textbf{Archived Family} & \textbf{Files (\texttt{archive/})} & \textbf{Role / Why Superseded} \\
+\midrule
+Early \texttt{v1–v2} Solvers & \texttt{zerosat}, \texttt{ib4}, \texttt{k25\_cegar}, \texttt{nlb\_*}, \texttt{plateau\_pump*} & Initial $k$-LUT exact/CMI prototypes; subsumed by unified $64$-bit MFFC \& \texttt{SDC+ODC} Harvesters (\texttt{Move~25–34}). \\
+Early Moves & \texttt{move5–14}, \texttt{move22}, \texttt{move30}, \texttt{move32\_v2}, \texttt{lb\_v6} & Superseded by \texttt{move15}, \texttt{move31\_v2}, \texttt{move32\_v3}, and \texttt{level\_breaker\_v7}. \\
+Early GNNs & \texttt{freefall\_gnn\_v3..v9\_2}, \texttt{freefall\_value\_c11} & Progressive $21$-D $\to$ $60$-D iterations culminating in $66$-D \texttt{GNN-10.2 + Policy-4H}. \\
+Negative Results & \texttt{barrier\_gadget\_opt.py}, \texttt{mffc\_window\_resynth.py} & \texttt{T2.4} Shannon cofactoring ($0/257$ wins) and \texttt{T2.3a} MFFC unmap/remap ($0/1{,}079$ wins); see Section~\ref{sec:negative}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%==============================================================================
+\section{Empirical Results \& Verification Protocol}
+\label{sec:results}
+%==============================================================================
+
+\subsection{Compact Certified Leaderboard Across $19$ EPFL 2027 Tracks}
+
+We evaluate Freefall on $19$ tracks ($11$ Depth, $8$ Size) of the EPFL Combinational Benchmark Suite~\cite{amaru2015epfl}.\footnote{Pre-Freefall baseline counts reflect the best-known prior EPFL 2027 contest submissions at the start of our study (from the official \texttt{lsils/benchmarks} repository and its concurrent community PR queue; see \texttt{results/benchmarks/fetch\_epfl.sh} and our prior technical note~\cite{barb2026polylut} for detailed per-track prior attribution). Every Freefall netlist in \texttt{results/certified\_records/} is strictly verified against its baseline.} Table~\ref{tab:results} reports each track's pre-Freefall baseline, our audited Freefall \texttt{v6.0} score, net LUT-6 savings, and the specific widget(s) that unlocked the largest gains.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Compact Freefall \texttt{v6.0} Certified Scoreboard} ($19/19$ Stock Berkeley \texttt{ABC} \texttt{Mapping (K=6)} audited, $100\%$ formally verified equivalent, zero depth regressions on all $11$ Depth tracks). Machine-readable table in \texttt{results/scoreboard.csv}.}
+\label{tab:results}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabularx}{\textwidth}{@{}lcrrrX@{}}
+\toprule
+\textbf{Track} & \textbf{Mode} & \textbf{Prior Best} & \textbf{Freefall \texttt{v6.0}} & \textbf{$\Delta$ LUT} & \textbf{Key Payoff Widget(s)} \\
+\midrule
+\texttt{twentythree\_depth} & 9L & 335,809 & \textbf{328,841} & \textbf{$-$6,968} & \texttt{Move~25~v2b} zero-burn star MFFC \\
+\texttt{twenty\_depth} & 9L & 294,480 & \textbf{288,103} & \textbf{$-$6,377} & \texttt{Move~25~v2b} zero-burn star MFFC \\
+\texttt{sixteen\_depth} & 9L & 274,159 & \textbf{267,953} & \textbf{$-$6,206} & \texttt{Move~25~v2b} zero-burn star MFFC \\
+\texttt{sqrt\_depth} & 32L & 153,428 & \textbf{150,570} & \textbf{$-$2,858} & \texttt{Move~25–29} + \texttt{Move~15} ODC-Secant ($-70$) \\
+\texttt{hyp\_depth} & 59L & 284,461 & \textbf{282,526} & \textbf{$-$1,935} & \texttt{LB~v7} + Staged \texttt{Move~25–28} AIMD cert \\
+\texttt{div\_depth} & 45L & 15,909 & \textbf{15,054} & \textbf{$-$855} & \texttt{Move~31–33} + \texttt{E-Graph} ($-20$) + \texttt{HotWin} \\
+\texttt{sin\_depth} & 8L & 557,972 & \textbf{557,527} & \textbf{$-$445} & \texttt{Move~32~v3} CSE + \texttt{bwd}-first \texttt{HotWin v3} \\
+\texttt{log2\_depth} & 16L & 10,724 & \textbf{10,604} & \textbf{$-$120} & \texttt{Move~33} Peel + \texttt{Wave~9} (\texttt{GNN-10.2}) \\
+\texttt{multiplier\_depth} & 9L & 4,688 & \textbf{4,652} & \textbf{$-$36} & \texttt{LB~v7} + \texttt{GNN-10.2+Policy-4H} (\texttt{Wave~9}) \\
+\texttt{square\_depth} & 8L & 2,924 & \textbf{2,908} & \textbf{$-$16} & \texttt{Move~31~v2} + \texttt{Wave~8.5/9} MAP-Elites \\
+\texttt{mem\_ctrl\_depth} & 5L & 1,603 & \textbf{1,602} & \textbf{$-$1} & \texttt{Move~32~v3} + \texttt{Move~33} exact drain \\
+\midrule
+\texttt{sixteen\_size} & Size & 10,589 & \textbf{9,930} \scriptsize/197L & \textbf{$-$659} & \texttt{Wave~8.5/9} + \texttt{T2.3b E-Graph} \\
+\texttt{twenty\_size} & Size & 10,248 & \textbf{9,624} \scriptsize/175L & \textbf{$-$624} & \texttt{Wave~8.5} ($-5\text{L}$) + \texttt{T2.3b E-Graph} ($-2$) \\
+\texttt{twentythree\_size} & Size & 10,232 & \textbf{9,639} \scriptsize/169L & \textbf{$-$593} & \texttt{Wave~8.5} + \texttt{Move~8} Fission + \texttt{Move~33} \\
+\texttt{hyp\_size} & Size & 21,750 & \textbf{21,657} \scriptsize/8259L & \textbf{$-$93} & \texttt{Hot-Window v3} (\texttt{GNN-10.2 + Policy-4H}) \\
+\texttt{voter\_size} & Size & 980 \scriptsize/10L & \textbf{936} \scriptsize/28L & \textbf{$-$44} & \texttt{GNN-10.2 + Policy-4H} + \texttt{Move~8} + \texttt{LB~v7} \\
+\texttt{square\_size} & Size & 1,790 & \textbf{1,755} \scriptsize/103L & \textbf{$-$35} & \texttt{GNN-9/10} + \texttt{Move~33} + \texttt{MAP-Elites} \\
+\texttt{multiplier\_size} & Size & 3,055 & \textbf{3,021} \scriptsize/124L & \textbf{$-$34} & \texttt{Move~32~v3} + \texttt{GNN} + \texttt{CC-Cherry-Pick} \\
+\texttt{mem\_ctrl\_size} & Size & 1,545 \scriptsize/19L & \textbf{1,545} \scriptsize/18L & \textbf{$-$1L} & Exact depth tiebreak ($19\text{L}\to 18\text{L}$) \\
+\midrule
+\textbf{Total (19 Tracks)} & --- & --- & --- & \textbf{$-$27,899} & \textbf{100\% Stock ABC Verified} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Key Empirical Takeaways}
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Different circuits respond to different widget classes:} Giant shallow trees (\texttt{sixteen\_depth}, \texttt{twenty\_depth}, \texttt{twentythree\_depth}) yield thousands of LUTs to zero-burn non-disjoint star MFFC harvesting (\texttt{Move~25~v2b}); arithmetic dividers and square-rooters (\texttt{div\_depth}, \texttt{sqrt\_depth}) respond dramatically to algebraic rewriting (\texttt{T2.3b} E-Graph $-20$ LUTs on \texttt{div\_depth}, \texttt{Move~15} ODC-Secant $-70$ LUTs on \texttt{sqrt\_depth}); and deeply saturated dense benchmarks (\texttt{voter\_size}, \texttt{multiplier\_depth}, \texttt{hyp\_size}, \texttt{sin\_depth}) continue dropping under \texttt{GNN-10.2 + Policy-4H} ridge-walking, \texttt{Move~8} Fission, and Convex Hot-Window Surgery.
+  \item \textbf{Role-conditioned causal targeting beats generic node importance:} Splitting the policy into $4$ move-conditioned heads over $98$-D $[\mathbf{x}_u, \bar{\mathbf{h}}_u]$ boosted strictly unseen Top-$10\%$ recall from $30.6\% \to 46.0\%$ ($4.60\times$ lift) and directly cracked tracks like \texttt{multiplier\_depth} ($4{,}653 \to 4{,}652$ @ $9\text{L}$) and \texttt{voter\_size} ($941 \to 936$ / $28\text{L}$) that had stalled under single-head policies.
+  \item \textbf{Linear scaling holds through $557{,}000$ LUTs:} On \texttt{sin\_depth} ($557{,}527$ LUTs), \texttt{bwd}-first Convex Hot-Window Surgery extracts disjoint windows in $19\text{s}$, optimizes them in parallel in $\sim 25\text{s}$, and certifies spliced diffs globally via AIMD GIA \texttt{\&cec} in $4$–$9\text{s}$ per pass.
+\end{enumerate}
+
+\subsection{Verification, Testing \& Reproducibility}
+
+Every result in Table~\ref{tab:results} is scored with Stock Berkeley \texttt{ABC} (\texttt{read\_blif <f>; \&get -m; \&ps}) and verified equivalent via monolithic \texttt{cec -n} (all circuits $\le 16\text{k}$ LUTs) or transitive \texttt{c4}-first AIMD GIA \texttt{\&cec} (\texttt{hyp\_size}, \texttt{sqrt\_depth}, \texttt{hyp\_depth}, \texttt{sin\_depth}, and the $9\text{L}$ depth giants). To build all $18$ active C11 engines, run the $144$-check automated equivalence and depth-guard soundness suite ($18$ binaries $\times$ $2$ modes $\times$ $4$ real convex fixtures), and audit all $19$ certified records:
+\noindent\begin{minipage}{\textwidth}
+\begin{verbatim}
+  make clean && make -j4     # Build 18 active pure-C11 engines (~2s)
+  make test                  # 144/144 Stock ABC cec -n + depth-guard checks (~17s)
+  make audit                 # Verify all 19 certified #1 BLIFs with Stock ABC
+\end{verbatim}
+\end{minipage}
+Pre-trained weights ($404\text{ KB}$ total in \texttt{weights/}) are checked into the repository so users can run \texttt{python3 tool/freefall.py} immediately without retraining, while \texttt{training/} provides the exact zero-leakage scripts and split manifests (\texttt{training/splits.json}) to retrain from scratch.
+
+%==============================================================================
+{\small
+\begin{thebibliography}{99}
+
+\bibitem{amaru2015epfl}
+L.~Amar\`u, P.-E.~Gaillardon, and G.~De~Micheli,
+``The EPFL Combinational Benchmark Suite,''
+in \emph{Proc.\ 24th Int.\ Workshop on Logic \& Synthesis (IWLS)}, 2015.
+Available: \url{https://github.com/lsils/benchmarks}
+
+\bibitem{amaru2018improvements}
+L.~Amar\`u, M.~Soeken, P.~Vuillod, J.~Luo, A.~Mishchenko, J.~Olson, R.~Brayton, and G.~De~Micheli,
+``Improvements to Boolean Resynthesis,''
+in \emph{Proc.\ Design, Automation \& Test in Europe Conf.\ (DATE)}, 2018, pp.~755--760.
+
+\bibitem{ashenhurst1959}
+R.~L.~Ashenhurst,
+``The Decomposition of Switching Functions,''
+in \emph{Proc.\ Int.\ Symp.\ Theory of Switching} (1957), \emph{Annals of the Computation Laboratory of Harvard University}, vol.~29, 1959, pp.~74--116.
+
+\bibitem{auer2002exp3}
+P.~Auer, N.~Cesa-Bianchi, Y.~Freund, and R.~E.~Schapire,
+``The Nonstochastic Multiarmed Bandit Problem,''
+\emph{SIAM J.\ Comput.}, vol.~32, no.~1, pp.~48--77, 2002.
+
+\bibitem{barb2026polylut}
+C.~Barb,
+``Polynomial-Time Multi-Output \texttt{LUT-6} Resynthesis via Care-Set Projection and Spectral Divisor Ranking,''
+Open Technical Note, Dec.~23, 2026.
+Zenodo DOI: \href{https://doi.org/10.5281/zenodo.25558609}{\texttt{10.5281/zenodo.25558609}},
+Code: \url{https://github.com/chadlyb/poly-lut6-resynth}
+
+\bibitem{brayton2010abc}
+R.~Brayton and A.~Mishchenko,
+``ABC: An Academic Industrial-Strength Verification Tool,''
+in \emph{Proc.\ 22nd Int.\ Conf.\ Computer Aided Verification (CAV)}, LNCS, vol.~6174, 2010, pp.~24--40.
+
+\bibitem{brelaz1979dsatur}
+D.~Br\'elaz,
+``New Methods to Color the Vertices of a Graph,''
+\emph{Commun.\ ACM}, vol.~22, no.~4, pp.~251--256, Apr.~1979.
+
+\bibitem{coward2022rover}
+S.~Coward, G.~A.~Constantinides, and T.~Drane,
+``Automatic Datapath Optimization using E-Graphs,''
+in \emph{Proc.\ 29th IEEE Symp.\ Computer Arithmetic (ARITH)}, 2022, pp.~43--50.
+
+\bibitem{curtis1962}
+H.~A.~Curtis,
+\emph{A New Approach to the Design of Switching Circuits}.
+Princeton, NJ: D.~Van~Nostrand, 1962.
+
+\bibitem{gilmer2017mpnn}
+J.~Gilmer, S.~S.~Schoenholz, P.~F.~Riley, O.~Vinyals, and G.~E.~Dahl,
+``Neural Message Passing for Quantum Chemistry,''
+in \emph{Proc.\ 34th Int.\ Conf.\ Machine Learning (ICML)}, 2017, pp.~1263--1272.
+
+\bibitem{hagen1992spectral}
+L.~Hagen and A.~B.~Kahng,
+``New Spectral Methods for Ratio Cut Partitioning and Clustering,''
+\emph{IEEE Trans.\ Comput.-Aided Design Integr.\ Circuits Syst.\ (TCAD)}, vol.~11, no.~9, pp.~1074--1085, Sep.~1992.
+
+\bibitem{kirkpatrick1983sa}
+S.~Kirkpatrick, C.~D.~Gelatt~Jr., and M.~P.~Vecchi,
+``Optimization by Simulated Annealing,''
+\emph{Science}, vol.~220, no.~4598, pp.~671--680, May~1983.
+
+\bibitem{kissinger2020zx}
+A.~Kissinger and J.~van~de~Wetering,
+``Reducing the Number of Non-Clifford Gates in Quantum Circuits,''
+\emph{Phys.\ Rev.\ A}, vol.~102, no.~2, art.~022406, Aug.~2020.
+
+\bibitem{landsberg2012tensors}
+J.~M.~Landsberg,
+\emph{Tensors: Geometry and Applications}, Graduate Studies in Mathematics, vol.~128.
+Providence, RI: American Mathematical Society, 2012.
+
+\bibitem{lee2022simulation}
+S.-Y.~Lee, H.~Riener, A.~Mishchenko, R.~K.~Brayton, and G.~De~Micheli,
+``A Simulation-Guided Paradigm for Logic Synthesis and Verification,''
+\emph{IEEE Trans.\ Comput.-Aided Design Integr.\ Circuits Syst.\ (TCAD)}, vol.~41, no.~8, pp.~2573--2586, Aug.~2022.
+
+\bibitem{machado2020support}
+L.~Machado and J.~Cortadella,
+``Support-Reducing Decomposition for FPGA Mapping,''
+\emph{IEEE Trans.\ Comput.-Aided Design Integr.\ Circuits Syst.\ (TCAD)}, vol.~39, no.~1, pp.~213--224, Jan.~2020.
+
+\bibitem{mishchenko2006dag}
+A.~Mishchenko, S.~Chatterjee, and R.~Brayton,
+``DAG-Aware AIG Rewriting: A Fresh Look at Combinational Logic Synthesis,''
+in \emph{Proc.\ 43rd ACM/IEEE Design Automation Conf.\ (DAC)}, 2006, pp.~532--535.
+
+\bibitem{mishchenko2007priority}
+A.~Mishchenko, S.~Cho, S.~Chatterjee, and R.~Brayton,
+``Combinational and Sequential Mapping with Priority Cuts,''
+in \emph{Proc.\ IEEE/ACM Int.\ Conf.\ Computer-Aided Design (ICCAD)}, 2007, pp.~354--361.
+
+\bibitem{mishchenko2008boolean}
+A.~Mishchenko, R.~Brayton, and S.~Chatterjee,
+``Boolean Factoring and Decomposition of Logic Networks,''
+in \emph{Proc.\ IEEE/ACM Int.\ Conf.\ Computer-Aided Design (ICCAD)}, 2008, pp.~38--44.
+
+\bibitem{mishchenko2011scalable}
+A.~Mishchenko, R.~K.~Brayton, J.-H.~R.~Jiang, and S.~Jang,
+``Scalable Don't-Care-Based Logic Optimization and Resynthesis,''
+\emph{ACM Trans.\ Reconfigurable Technol.\ Syst.\ (TRETS)}, vol.~4, no.~4, art.~34, pp.~34:1--34:23, Dec.~2011.
+
+\bibitem{mouret2015mapelites}
+J.-B.~Mouret and J.~Clune,
+``Illuminating Search Spaces by Mapping Elites,''
+arXiv:1504.04909, Apr.~2015.
+
+\bibitem{odonnell2014analysis}
+R.~O'Donnell,
+\emph{Analysis of Boolean Functions}.
+Cambridge, UK: Cambridge University Press, 2014.
+
+\bibitem{openai2026euclidean}
+OpenAI,
+``Euclidean Geometry in the Asymptotic Spectrum of Tensors,''
+Research Preprint, Nov.~24, 2026.
+Available: \url{https://github.com/openai/math/tree/main/preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026}
+
+\bibitem{openai2026atg}
+OpenAI,
+``Arithmetic Tensor Geometry,''
+Research Preprint, Dec.~11, 2026.
+Available: \url{https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026}
+
+\bibitem{reichl2024eslim}
+F.-X.~Reichl, F.~Slivovsky, and S.~Szeider,
+``eSLIM: Circuit Minimization with SAT Based Local Improvement,''
+in \emph{Proc.\ 27th Int.\ Conf.\ Theory and Applications of Satisfiability Testing (SAT)}, LIPIcs, vol.~305, 2024, pp.~23:1--23:14.
+
+\bibitem{ruiz2025alphatensorq}
+F.~J.~R.~Ruiz, T.~Laakkonen, J.~Bausch, M.~Balog, M.~Barekatain, F.~J.~H.~Heras, A.~Novikov, N.~Fitzpatrick, B.~Romera-Paredes, J.~van~de~Wetering, A.~Fawzi, K.~Meichanetzidis, and P.~Kohli,
+``Quantum Circuit Optimization with AlphaTensor,''
+\emph{Nature Machine Intelligence}, vol.~7, pp.~374--385, 2025.
+
+\bibitem{schmitt2018satlut}
+B.~Schmitt, A.~Mishchenko, and R.~Brayton,
+``SAT-Based Area Recovery in Structural Technology Mapping,''
+in \emph{Proc.\ 23rd Asia and South Pacific Design Automation Conf.\ (ASP-DAC)}, 2018, pp.~586--591.
+
+\bibitem{scholl2001functional}
+C.~Scholl,
+\emph{Functional Decomposition with Applications to FPGA Synthesis}.
+Boston, MA: Kluwer Academic Publishers, 2001.
+
+\bibitem{silver2016alphago}
+D.~Silver \emph{et al.},
+``Mastering the Game of Go with Deep Neural Networks and Tree Search,''
+\emph{Nature}, vol.~529, pp.~484--489, Jan.~2016.
+
+\bibitem{silver2017alphazero}
+D.~Silver \emph{et al.},
+``Mastering Chess and Shogi by Self-Play with a General Reinforcement Learning Algorithm,''
+arXiv:1712.01815, Dec.~2017.
+
+\bibitem{sutton1988td}
+R.~S.~Sutton,
+``Learning to Predict by the Methods of Temporal Differences,''
+\emph{Machine Learning}, vol.~3, no.~1, pp.~9--44, Aug.~1988.
+
+\bibitem{willsey2021egg}
+M.~Willsey, C.~Nandi, Y.~R.~Wang, O.~Flatt, Z.~Tatlock, and P.~Panchekha,
+``\texttt{egg}: Fast and Extensible Equality Saturation,''
+\emph{Proc.\ ACM Program.\ Lang.\ (POPL)}, vol.~5, art.~23, pp.~1--29, Jan.~2021.
+
+\end{thebibliography}
+}
+
+\end{document}

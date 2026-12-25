@@ -2,7 +2,9 @@
 
 > **19 Formally Certified `#1` EPFL 2027 Contest Records — `−27,899` LUT-6s below baseline (`−749` new certified LUT-6s across `14` tracks since `v5.0`), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
 
-*(See [WRITEUP.md](WRITEUP.md) for the draft technical paper covering the exact discrete collapse algebra, 66-D `GNN-10.2` potential, 98-D 4-head causal policy `Policy-4H`, ATG `Move 15` ODC-secant perturbation, and `{XOR, AND, NOT, MUX}` Equality-Saturation E-Graph $K=6$ extraction.)*
+> **Research Preview — Not Vetted for Production Use:** Freefall is an unrefereed research preview. Every netlist in `results/certified_records/` is independently verified via Stock Berkeley ABC (`cec -n` / `&cec`), but users should always formally verify outputs on new circuits.
+
+**Technical Note & Paper:** Read [**`paper/paper.pdf`**](paper/paper.pdf) ([LaTeX source](paper/paper.tex)) — an intuitive-to-formal introduction to Freefall (Harvesters, Moves, Metrics, `GNN-10.2 + Policy-4H`, Convex Hot-Window Surgery, anchored `{XOR, AND, NOT, MUX}` E-Graph extraction, annotated widget catalog with prior-art attribution, and verified results). *(Quick Markdown overview also in [WRITEUP.md](WRITEUP.md).)*
 
 ---
 
@@ -10,6 +12,7 @@
 
 ```text
 freefall/
+├── paper/              # Technical note & research preview (paper.tex + compiled paper.pdf)
 ├── tool/               # Runtime optimizer: 18 active pure-C11 engines (tool/src/),
 │   │                   #   unified CLI (freefall.py), Wave 9, Hot-Window v3, E-Graph, & verify/
 ├── weights/            # Checked-in pre-trained weights (404 KB active) + MANIFEST.md
