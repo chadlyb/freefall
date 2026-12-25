@@ -1,0 +1,4 @@
+bin/
+*.o
+*.dylib
+.DS_Store

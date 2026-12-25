@@ -1,0 +1,1860 @@
+/*
+ * alphalut_gnn_v3.c — Generation-3 AlphaLUT: 2-Hop Bidirectional Message-Passing GNN
+ *                      3-Model Ensemble Value Network + All 4 Exact Legal Move Families
+ *
+ * Breakthrough Upgrades over Gen-1 (alphalut_value_c11.c):
+ *   1. 24-D Rich Node Features (up from 16-D):
+ *      - Self Info-Theoretic (12): H, H*(1-H), sumInf/6, psiInf/6, minInf, TC/3, SpEnt/6, SpDeg/6,
+ *                                  sqrt(fo)/3, k/6, is_fo1, is_fo2
+ *      - Upstream 1-Hop Fanin (5): fi_sqrtFo, fi_H, fi_fo1, fi_fo2, fi_k
+ *      - Downstream 1-Hop Fanout & EXACT 1-Hop ODC Observability (5):
+ *          obs1(u)      = Pr[exists w in FO(u) : f_w(x) != f_w(x^u)]  (1.0 if PO)
+ *          min_fo_inf   = min_{w in FO(u)} Pr[f_w(x) != f_w(x^u)]     (detects near-dead fanout pins!)
+ *          fo_k         = mean_{w in FO(u)} k[w]/6
+ *          fo_small     = frac_{w in FO(u)} (k[w] <= 4)
+ *          fo_H         = mean_{w in FO(u)} H(w)
+ *      - Timing / Criticality (2): slack_norm = (req-arr)/max(max_lev,1), is_crit = (arr==req)
+ *
+ *   2. True 2-Hop Bidirectional Message-Passing GNN (3-Model Ensemble, E=3):
+ *      - h0[u] = LeakyReLU(W0 * x[u] + b0)                       (D=24)
+ *      - m_in[u]  = mean_{w in FI(u) cap U} h0[w]
+ *      - m_out[u] = mean_{v in FO(u) cap U} h0[v]
+ *      - h1[u] = h0[u] + LeakyReLU(W_self*h0[u] + W_in*m_in[u] + W_out*m_out[u] + b1)
+ *      - v_e(u) = w_out . h1[u] + w_skip . x[u] + b_out
+ *      - V_ens(G) = (1/E) * sum_{e=0..E-1} sum_{u in U} v_e(u)
+ *      - Exact analytical backprop through bidirectional message passing, AdamW + Cosine LR +
+ *        magnitude-weighted pairwise outcome ranking loss (log(1+|dLUT|)).
+ *
+ *   3. Unified 4-Move Exact Legal Game Engine (--play) driven by Delta V_ens(G):
+ *      - Move 1: Exact fo==1 2-LUT Ashenhurst Repartitioning (|S| <= 10)
+ *      - Move 2: Exact fo==2 Shared-Diamond 3-LUT Refactoring (|S| <= 10)
+ *      - Move 3: Exact Grandparent + Sibling 1-Pin Rebinding (L <= 11 local cone)
+ *      - Move 4: Exact Simultaneous 2-to-1 Pin Compression Rebinding (L <= 11, instant -1 edge!)
+ *      - Strict mathematical depth invariant in --depth mode: new_arr(node) <= old_arr(node)
+ *        (guarantees ZERO depth regressions across arbitrary sibling/diamond chains!).
+ */
+#include <ctype.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static double wall_sec(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+}
+static uint64_t rng_next(uint64_t *s) {
+    uint64_t x = (*s += 0x9E3779B97F4A7C15ULL);
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+    return x ^ (x >> 31);
+}
+static double rng_unif(uint64_t *s) { return (double)(rng_next(s) >> 11) * (1.0 / 9007199254740992.0); }
+static double rng_norm(uint64_t *s) { return sqrt(-2.0 * log(rng_unif(s) + 1e-12)) * cos(6.283185307179586 * rng_unif(s)); }
+
+static const uint64_t BASE6[6] = {
+    0xAAAAAAAAAAAAAAAAULL, 0xCCCCCCCCCCCCCCCCULL, 0xF0F0F0F0F0F0F0F0ULL,
+    0xFF00FF00FF00FF00ULL, 0xFFFF0000FFFF0000ULL, 0xFFFFFFFF00000000ULL
+};
+static const uint64_t V0_6[6] = {
+    0x5555555555555555ULL, 0x3333333333333333ULL, 0x0F0F0F0F0F0F0F0FULL,
+    0x00FF00FF00FF00FFULL, 0x0000FFFF0000FFFFULL, 0x00000000FFFFFFFFULL
+};
+
+typedef struct { uint8_t lit[6]; } Cube6;
+static uint64_t isop_rec6(int k, uint64_t L, uint64_t U, int top_v, Cube6 *out, int *nc) {
+    uint64_t fm = (k == 6) ? ~0ULL : ((1ULL << (1 << k)) - 1ULL);
+    L &= fm; U &= fm;
+    if (L == 0ULL) return 0ULL;
+    if (U == fm) { Cube6 c; for (int j = 0; j < 6; j++) c.lit[j] = 2; out[(*nc)++] = c; return fm; }
+    for (int v = top_v; v >= 0; v--) {
+        int sh = 1 << v;
+        uint64_t L0 = (L & V0_6[v]) | ((L & V0_6[v]) << sh), L1 = (L & BASE6[v]) | ((L & BASE6[v]) >> sh);
+        uint64_t U0 = (U & V0_6[v]) | ((U & V0_6[v]) << sh), U1 = (U & BASE6[v]) | ((U & BASE6[v]) >> sh);
+        if (L0 != L1 || U0 != U1) {
+            int s0 = *nc; uint64_t M0 = isop_rec6(k, L0 & ~U1, U0, v - 1, out, nc);
+            for (int i = s0; i < *nc; i++) out[i].lit[v] = 0;
+            int s1 = *nc; uint64_t M1 = isop_rec6(k, L1 & ~U0, U1, v - 1, out, nc);
+            for (int i = s1; i < *nc; i++) out[i].lit[v] = 1;
+            uint64_t M2 = isop_rec6(k, (L0 & ~M0) | (L1 & ~M1), U0 & U1, v - 1, out, nc);
+            return ((M0 | M2) & V0_6[v]) | ((M1 | M2) & BASE6[v]);
+        }
+    }
+    return 0ULL;
+}
+
+typedef struct { char **names; int *buckets, *next, count, cap, n_buck; } StrTab;
+static uint64_t fnv1a(const char *s) { uint64_t h = 14695981039346656037ULL; while (*s) { h ^= (unsigned char)(*s++); h *= 1099511628211ULL; } return h; }
+static void strtab_init(StrTab *t, int cap) {
+    t->count = 0; t->cap = cap; t->n_buck = 1; while (t->n_buck < cap * 2) t->n_buck <<= 1;
+    t->names = (char **)calloc((size_t)cap, sizeof(char *)); t->next = (int *)malloc((size_t)cap * sizeof(int));
+    t->buckets = (int *)malloc((size_t)t->n_buck * sizeof(int)); memset(t->buckets, -1, (size_t)t->n_buck * sizeof(int));
+}
+static int strtab_intern(StrTab *t, const char *s) {
+    int m = t->n_buck - 1, b = (int)(fnv1a(s) & (uint64_t)m);
+    for (int i = t->buckets[b]; i >= 0; i = t->next[i]) if (strcmp(t->names[i], s) == 0) return i;
+    if (t->count >= t->cap) { t->cap *= 2; t->names = (char **)realloc(t->names, (size_t)t->cap * sizeof(char *)); t->next = (int *)realloc(t->next, (size_t)t->cap * sizeof(int)); }
+    if (t->count * 2 >= t->n_buck) {
+        t->n_buck *= 2; free(t->buckets); t->buckets = (int *)malloc((size_t)t->n_buck * sizeof(int)); memset(t->buckets, -1, (size_t)t->n_buck * sizeof(int));
+        m = t->n_buck - 1; for (int i = 0; i < t->count; i++) { int bb = (int)(fnv1a(t->names[i]) & (uint64_t)m); t->next[i] = t->buckets[bb]; t->buckets[bb] = i; }
+        b = (int)(fnv1a(s) & (uint64_t)m);
+    }
+    int id = t->count++; t->names[id] = strdup(s); t->next[id] = t->buckets[b]; t->buckets[b] = id; return id;
+}
+
+#define NW 32
+#define NF 60
+#define GD 32
+#define N_ENS 4
+#define ETG_DIM 8
+#define GNN_MAGIC 0x414C5538U /* "ALU8" */
+
+static const char *FNAME[NF] = {
+    "H", "Hvar", "sumInf", "psiInf", "minInf", "TC", "SpEnt", "SpDeg",
+    "sqrtFo", "k/6", "is_fo1", "is_fo2",
+    "fi_sFo", "fi_H", "fi_fo1", "fi_fo2", "fi_k",
+    "obs1", "minFoInf", "fo_k", "fo_small", "fo_H",
+    "slack", "is_crit",
+    "is_fo3", "fi_fo3", "maxSibOv", "nSib4",
+    "foFreeP", "critFoF", "obs2", "k6Sat",
+    "reconv", "H_care", "odcRed", "liquid",
+    "dANF", "isAff", "maxChow", "chowSkw", "maxW2", "dimLin",
+    "phiPack", "phiFo3", "nCritFi", "arrGap", "nH1Sib", "modeDep",
+    "etgW", "etgRho", "etgGrid", "etgInSp", "atgNu2", "atgErr",
+    "atgNwtS", "algSymp", "etgGrom", "etgMGap", "atgBGap", "attrInf"
+};
+
+typedef struct {
+    char model[128]; StrTab stab;
+    int n_pi, n_po, *pis, *pos;
+    uint8_t *is_pi, *is_po, *has_lut;
+    int cap, *k, *ins, *fo, *arr, *req, *topo, n_topo, max_lev;
+    int *fo_off, *fo_list;
+    uint64_t *tt, *sim;
+    double *Hnode;
+    double *etg_x, *etg_W, *etg_rho, *etg_grid, *attr_I;
+} CNet;
+
+static void cnet_grow(CNet *n, int need) {
+    if (need <= n->cap) return;
+    int nc = n->cap ? n->cap : 4096; while (nc < need) nc *= 2;
+    n->is_pi=(uint8_t*)realloc(n->is_pi,(size_t)nc); n->is_po=(uint8_t*)realloc(n->is_po,(size_t)nc);
+    n->has_lut=(uint8_t*)realloc(n->has_lut,(size_t)nc); n->k=(int*)realloc(n->k,(size_t)nc*sizeof(int));
+    n->ins=(int*)realloc(n->ins,(size_t)nc*6*sizeof(int)); n->tt=(uint64_t*)realloc(n->tt,(size_t)nc*sizeof(uint64_t));
+    memset(n->is_pi+n->cap,0,(size_t)(nc-n->cap)); memset(n->is_po+n->cap,0,(size_t)(nc-n->cap));
+    memset(n->has_lut+n->cap,0,(size_t)(nc-n->cap)); memset(n->k+n->cap,0,(size_t)(nc-n->cap)*sizeof(int));
+    memset(n->tt+n->cap,0,(size_t)(nc-n->cap)*sizeof(uint64_t)); n->cap = nc;
+}
+static int cnet_id(CNet *n, const char *s) { int id = strtab_intern(&n->stab, s); cnet_grow(n, n->stab.count + 16); return id; }
+static void cnet_free(CNet *n) {
+    for (int i = 0; i < n->stab.count; i++) free(n->stab.names[i]);
+    free(n->stab.names); free(n->stab.next); free(n->stab.buckets);
+    free(n->pis); free(n->pos); free(n->is_pi); free(n->is_po); free(n->has_lut);
+    free(n->k); free(n->ins); free(n->tt); free(n->fo); free(n->arr); free(n->req);
+    free(n->topo); free(n->fo_off); free(n->fo_list); free(n->sim); free(n->Hnode);
+    free(n->etg_x); free(n->etg_W); free(n->etg_rho); free(n->etg_grid); free(n->attr_I);
+}
+static inline uint64_t eval_lut6_w(int k, const uint64_t *iw, uint64_t tt) {
+    if (k == 0) return (tt & 1ULL) ? ~0ULL : 0ULL;
+    uint64_t r = 0ULL; int rows = 1 << k;
+    for (int m=0;m<rows;m++) { if (!((tt>>m)&1ULL)) continue; uint64_t c=~0ULL; for(int j=0;j<k;j++) c&=((m>>j)&1)?iw[j]:~iw[j]; r|=c; }
+    return r;
+}
+static inline double bin_ent(double p) { return (p <= 1e-12 || p >= 1.0 - 1e-12) ? 0.0 : -(p * log2(p) + (1.0 - p) * log2(1.0 - p)); }
+static inline int is_real_lut(const CNet *n, int u) { return n->has_lut[u] && n->k[u] > 0 && !(n->k[u] == 1 && n->tt[u] == 2ULL); }
+
+static void trim_lut(int *pk, int *ins, uint64_t *ptt) {
+    int k = *pk; uint64_t tt = *ptt;
+    for (int i=0;i<k;i++) for (int j=i+1;j<k;) {
+        if (ins[j]==ins[i]) {
+            uint64_t ntt=0; int nr=1<<(k-1);
+            for(int r=0;r<nr;r++) if((tt>>((r&((1<<j)-1))|(((r>>i)&1)<<j)|((r>>j)<<(j+1))))&1ULL) ntt|=(1ULL<<r);
+            for(int t=j;t+1<k;t++) ins[t]=ins[t+1]; k--; tt=ntt;
+        } else j++;
+    }
+    for (int j=0;j<k;) {
+        int nr=1<<(k-1), dep=0;
+        for(int r=0;r<nr;r++) { int r0=(r&((1<<j)-1))|((r>>j)<<(j+1)); if(((tt>>r0)&1ULL)!=((tt>>(r0|(1<<j)))&1ULL)){dep=1;break;} }
+        if (!dep) {
+            uint64_t ntt=0; for(int r=0;r<nr;r++) { int r0=(r&((1<<j)-1))|((r>>j)<<(j+1)); if((tt>>r0)&1ULL) ntt|=(1ULL<<r); }
+            for(int t=j;t+1<k;t++) ins[t]=ins[t+1]; k--; tt=ntt;
+        } else j++;
+    }
+    *pk = k; *ptt = tt;
+}
+
+static int cnet_load_blif(CNet *n, const char *path) {
+    memset(n, 0, sizeof(*n)); strcpy(n->model, "top"); strtab_init(&n->stab, 4096); cnet_grow(n, 4096);
+    FILE *f = fopen(path, "r"); if (!f) return -1;
+    size_t lcap = 1 << 20; char *line = (char *)malloc(lcap);
+    int cur_out=-1, cur_k=0, has_on=0, has_off=0, in_exdc=0; uint64_t cur_on=0, cur_off=0;
+    while (fgets(line, (int)lcap, f)) {
+        size_t len = strlen(line);
+        while (len>=2 && line[len-1]=='\n' && line[len-2]=='\\') { len-=2; if(!fgets(line+len,(int)(lcap-len),f)) break; len=strlen(line); }
+        char *p=line; while(*p && isspace((unsigned char)*p)) p++; if(*p=='\0'||*p=='#') continue;
+        if (*p=='.') {
+            if (cur_out>=0){ uint64_t fm=(cur_k==6)?~0ULL:((1ULL<<(1<<cur_k))-1ULL); n->tt[cur_out]=has_on?(cur_on&fm):(has_off?((~cur_off)&fm):0ULL); cur_out=-1; }
+            if (strncmp(p,".exdc",5)==0){in_exdc=1;continue;} if (in_exdc) continue;
+            if (strncmp(p,".model",6)==0){ char *t=strtok(p+6," \t\r\n"); if(t) strncpy(n->model,t,120); }
+            else if (strncmp(p,".inputs",7)==0) { for(char *t=strtok(p+7," \t\r\n");t;t=strtok(NULL," \t\r\n")){ int id=cnet_id(n,t); if(!n->is_pi[id]){n->is_pi[id]=1;n->pis=(int*)realloc(n->pis,(size_t)(n->n_pi+1)*sizeof(int));n->pis[n->n_pi++]=id;} } }
+            else if (strncmp(p,".outputs",8)==0) { for(char *t=strtok(p+8," \t\r\n");t;t=strtok(NULL," \t\r\n")){ int id=cnet_id(n,t); n->is_po[id]=1; n->pos=(int*)realloc(n->pos,(size_t)(n->n_po+1)*sizeof(int)); n->pos[n->n_po++]=id; } }
+            else if (strncmp(p,".names",6)==0) { int toks[16],nt=0; for(char *t=strtok(p+6," \t\r\n");t&&nt<16;t=strtok(NULL," \t\r\n")) toks[nt++]=cnet_id(n,t); if(nt>=1&&nt-1<=6){ cur_out=toks[nt-1]; cur_k=nt-1; n->has_lut[cur_out]=1; n->k[cur_out]=cur_k; for(int j=0;j<cur_k;j++) n->ins[cur_out*6+j]=toks[j]; cur_on=0;cur_off=0;has_on=0;has_off=0; } }
+            else if (strncmp(p,".end",4)==0) break;
+        } else if (!in_exdc && cur_out>=0) {
+            char *t1=strtok(p," \t\r\n"), *t2=strtok(NULL," \t\r\n");
+            if (cur_k==0){ if(t1&&t1[0]=='1'){cur_on=1;has_on=1;} else if(t1&&t1[0]=='0'){cur_off=1;has_off=1;} }
+            else if (t1&&t2){ uint64_t m=(cur_k==6)?~0ULL:((1ULL<<(1<<cur_k))-1ULL); for(int j=0;j<cur_k;j++){ if(t1[j]=='1') m&=BASE6[j]; else if(t1[j]=='0') m&=~BASE6[j]; } if(t2[0]=='1'){cur_on|=m;has_on=1;} else if(t2[0]=='0'){cur_off|=m;has_off=1;} }
+        }
+    }
+    if (cur_out>=0){ uint64_t fm=(cur_k==6)?~0ULL:((1ULL<<(1<<cur_k))-1ULL); n->tt[cur_out]=has_on?(cur_on&fm):(has_off?((~cur_off)&fm):0ULL); }
+    free(line); fclose(f); return 0;
+}
+
+static int cnet_rebuild(CNet *n) {
+    int nv = n->stab.count;
+    free(n->fo); free(n->arr); free(n->req); free(n->topo); free(n->fo_off); free(n->fo_list);
+    n->fo=(int*)calloc((size_t)nv,sizeof(int)); n->arr=(int*)calloc((size_t)nv,sizeof(int));
+    n->req=(int*)malloc((size_t)nv*sizeof(int)); n->topo=(int*)malloc((size_t)nv*sizeof(int));
+    uint8_t *live=(uint8_t*)calloc((size_t)nv,1); int *q=(int*)malloc((size_t)nv*sizeof(int)), qt=0;
+    for(int i=0;i<n->n_po;i++){ int id=n->pos[i]; if(!live[id]){live[id]=1;q[qt++]=id;} }
+    for(int qh=0;qh<qt;qh++){ int u=q[qh]; if(n->has_lut[u]) for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j]; if(!live[w]){live[w]=1;q[qt++]=w;} } }
+    for(int u=0;u<nv;u++) if(!live[u]) n->has_lut[u]=0;
+
+    int *indeg=(int*)calloc((size_t)nv,sizeof(int));
+    int tot_e = 0;
+    for(int u=0;u<nv;u++) if(n->has_lut[u]) for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j]; n->fo[w]++; tot_e++; if(n->has_lut[w]) indeg[u]++; }
+    n->fo_off = (int*)malloc((size_t)(nv+1)*sizeof(int));
+    n->fo_list = (int*)malloc((size_t)(tot_e+1)*sizeof(int));
+    n->fo_off[0] = 0;
+    for(int u=0;u<nv;u++) n->fo_off[u+1] = n->fo_off[u] + n->fo[u];
+    int *cur_p = (int*)malloc((size_t)nv*sizeof(int));
+    memcpy(cur_p, n->fo_off, (size_t)nv*sizeof(int));
+    for(int u=0;u<nv;u++) if(n->has_lut[u]) for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j]; n->fo_list[cur_p[w]++] = u; }
+    free(cur_p);
+
+    int qh=0; qt=0; for(int u=0;u<nv;u++) if(n->has_lut[u] && indeg[u]==0) q[qt++]=u;
+    n->n_topo=0; n->max_lev=0; int n_real = 0;
+    while(qh<qt){
+        int u=q[qh++]; n->topo[n->n_topo++]=u;
+        if (is_real_lut(n, u)) n_real++;
+        int ma=0; for(int j=0;j<n->k[u];j++) if(n->arr[n->ins[u*6+j]]>ma) ma=n->arr[n->ins[u*6+j]];
+        int ib=(n->k[u]==1&&(n->tt[u]==2ULL||n->tt[u]==1ULL));
+        n->arr[u]=(n->k[u]==0)?0:(ib?ma:ma+1); if(n->arr[u]>n->max_lev) n->max_lev=n->arr[u];
+        for(int e=n->fo_off[u]; e<n->fo_off[u+1]; e++){ int v=n->fo_list[e]; if(--indeg[v]==0) q[qt++]=v; }
+    }
+    for(int u=0;u<nv;u++) n->req[u]=n->max_lev;
+    for(int ti=n->n_topo-1;ti>=0;ti--){
+        int u=n->topo[ti], ib=(n->k[u]==1&&(n->tt[u]==2ULL||n->tt[u]==1ULL)), r=n->req[u]-((n->k[u]==0||ib)?0:1);
+        for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j]; if(r<n->req[w]) n->req[w]=r; }
+    }
+    free(live); free(q); free(indeg);
+    free(n->sim); free(n->Hnode);
+    n->sim=(uint64_t*)calloc((size_t)nv*NW,sizeof(uint64_t)); n->Hnode=(double*)calloc((size_t)nv,sizeof(double));
+    for(int i=0;i<n->n_pi;i++){ int id=n->pis[i]; uint64_t z=fnv1a(n->stab.names[id])^0x9E3779B97F4A7C15ULL; for(int w=0;w<NW;w++) n->sim[(size_t)id*NW+w]=rng_next(&z); }
+    for(int ti=0;ti<n->n_topo;ti++){ int u=n->topo[ti]; for(int w=0;w<NW;w++){ uint64_t iw[6]; for(int j=0;j<n->k[u];j++) iw[j]=n->sim[(size_t)n->ins[u*6+j]*NW+w]; n->sim[(size_t)u*NW+w]=eval_lut6_w(n->k[u],iw,n->tt[u]); } }
+    for(int id=0;id<nv;id++){ int o=0; for(int w=0;w<NW;w++) o+=__builtin_popcountll(n->sim[(size_t)id*NW+w]); n->Hnode[id]=bin_ent((double)o/(double)(NW*64)); }
+
+    /* Global CAT(0) Mean-Width Weiszfeld Embedding in R^8 (O(|E|*8), ~5ms!) */
+    free(n->etg_x); free(n->etg_W); free(n->etg_rho); free(n->etg_grid);
+    n->etg_x    = (double *)calloc((size_t)nv * ETG_DIM, sizeof(double));
+    n->etg_W    = (double *)calloc((size_t)nv, sizeof(double));
+    n->etg_rho  = (double *)calloc((size_t)nv, sizeof(double));
+    n->etg_grid = (double *)calloc((size_t)nv, sizeof(double));
+    for(int i=0;i<n->n_pi;i++){
+        int id=n->pis[i]; uint64_t z=fnv1a(n->stab.names[id])^0xCA70E76123456789ULL;
+        double nrm=0.0;
+        for(int d=0;d<ETG_DIM;d++){ double v=((double)(rng_next(&z)>>11)/9007199254740992.0)*2.0-1.0; n->etg_x[(size_t)id*ETG_DIM+d]=v; nrm+=v*v; }
+        nrm=sqrt(nrm+1e-12); for(int d=0;d<ETG_DIM;d++) n->etg_x[(size_t)id*ETG_DIM+d]/=nrm;
+    }
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u=n->topo[ti]; if(n->k[u]==0) continue;
+        double inv=1.0/(double)n->k[u];
+        for(int d=0;d<ETG_DIM;d++){ double s=0.0; for(int j=0;j<n->k[u];j++) s+=n->etg_x[(size_t)n->ins[u*6+j]*ETG_DIM+d]; n->etg_x[(size_t)u*ETG_DIM+d]=s*inv; }
+    }
+    for(int it=0;it<6;it++){
+        for(int ti=0;ti<n->n_topo;ti++){
+            int u=n->topo[ti]; if(!n->has_lut[u]||n->is_pi[u]) continue;
+            double num[ETG_DIM]={0}, den=0.0;
+            for(int j=0;j<n->k[u];j++){
+                int w=n->ins[u*6+j]; double s=0.0;
+                for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)w*ETG_DIM+d]; s+=t*t; }
+                double wt=1.0/(sqrt(s+1e-12)+1e-3);
+                for(int d=0;d<ETG_DIM;d++) num[d]+=wt*n->etg_x[(size_t)w*ETG_DIM+d];
+                den+=wt;
+            }
+            int deg=n->fo_off[u+1]-n->fo_off[u], cap_fo=(deg>12)?12:deg;
+            double fsc=(deg==2)?0.5:(deg==3?0.45:(cap_fo>0?1.0/(double)cap_fo:0.0));
+            for(int i=0;i<cap_fo;i++){
+                int v=n->fo_list[n->fo_off[u]+i]; double s=0.0;
+                for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v*ETG_DIM+d]; s+=t*t; }
+                double wt=fsc/(sqrt(s+1e-12)+1e-3);
+                for(int d=0;d<ETG_DIM;d++) num[d]+=wt*n->etg_x[(size_t)v*ETG_DIM+d];
+                den+=wt;
+            }
+            if(den>1e-9) for(int d=0;d<ETG_DIM;d++) n->etg_x[(size_t)u*ETG_DIM+d]=0.7*(num[d]/den)+0.3*n->etg_x[(size_t)u*ETG_DIM+d];
+        }
+    }
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u=n->topo[ti]; if(!is_real_lut(n,u)) continue;
+        int deg=n->fo_off[u+1]-n->fo_off[u];
+        double wu=0.0, mean_e=0.0;
+        if(deg==1){
+            int v=n->fo_list[n->fo_off[u]]; double s=0.0;
+            for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v*ETG_DIM+d]; s+=t*t; }
+            wu=sqrt(s+1e-12); mean_e=wu;
+        } else if(deg==2){
+            int v1=n->fo_list[n->fo_off[u]], v2=n->fo_list[n->fo_off[u]+1];
+            double s1=0,s2=0,s3=0;
+            for(int d=0;d<ETG_DIM;d++){
+                double t1=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v1*ETG_DIM+d];
+                double t2=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v2*ETG_DIM+d];
+                double t3=n->etg_x[(size_t)v1*ETG_DIM+d]-n->etg_x[(size_t)v2*ETG_DIM+d];
+                s1+=t1*t1; s2+=t2*t2; s3+=t3*t3;
+            }
+            double d1=sqrt(s1+1e-12), d2=sqrt(s2+1e-12), d3=sqrt(s3+1e-12);
+            wu=0.5*(d1+d2+d3); mean_e=0.5*(d1+d2);
+        } else if(deg>=3){
+            int cf=(deg>12)?12:deg; double sw=0.0;
+            for(int d=0;d<ETG_DIM;d++){
+                double mn=n->etg_x[(size_t)u*ETG_DIM+d], mx=mn;
+                for(int i=0;i<cf;i++){ double v=n->etg_x[(size_t)n->fo_list[n->fo_off[u]+i]*ETG_DIM+d]; if(v<mn)mn=v; if(v>mx)mx=v; }
+                sw+=(mx-mn);
+            }
+            wu=sw/sqrt((double)ETG_DIM);
+            for(int i=0;i<cf;i++){
+                int v=n->fo_list[n->fo_off[u]+i]; double s=0.0;
+                for(int d=0;d<ETG_DIM;d++){ double t=n->etg_x[(size_t)u*ETG_DIM+d]-n->etg_x[(size_t)v*ETG_DIM+d]; s+=t*t; }
+                mean_e+=sqrt(s+1e-12);
+            }
+            mean_e/=(double)cf;
+        }
+        n->etg_W[u] = (wu > 2.0) ? 1.0 : (wu * 0.5);
+        double grid_r = wu / (mean_e + 0.05);
+        n->etg_grid[u] = (grid_r > 3.0) ? 1.0 : (grid_r / 3.0);
+        double cin[ETG_DIM]={0}, cout_[ETG_DIM]={0};
+        for(int j=0;j<n->k[u];j++) for(int d=0;d<ETG_DIM;d++) cin[d]+=n->etg_x[(size_t)n->ins[u*6+j]*ETG_DIM+d]/(double)n->k[u];
+        if(deg>0){
+            int cf=(deg>12)?12:deg;
+            for(int i=0;i<cf;i++) for(int d=0;d<ETG_DIM;d++) cout_[d]+=n->etg_x[(size_t)n->fo_list[n->fo_off[u]+i]*ETG_DIM+d]/(double)cf;
+            double sr=0.0; for(int d=0;d<ETG_DIM;d++){ double t=cin[d]-cout_[d]; sr+=t*t; }
+            double rh=sqrt(sr+1e-12); n->etg_rho[u]=(rh>2.0)?1.0:(rh*0.5);
+        }
+    }
+
+    /* Anthropic Attribution Graph: O(|E|) backward Neumann sensitivity sweep I = (I - P)^-1 * is_po */
+    free(n->attr_I);
+    n->attr_I = (double *)calloc((size_t)nv, sizeof(double));
+    for (int u = 0; u < nv; u++) n->attr_I[u] = n->is_po[u] ? 1.0 : 0.0;
+    for (int ti = n->n_topo - 1; ti >= 0; ti--) {
+        int v = n->topo[ti];
+        double Iv = n->attr_I[v];
+        if (Iv <= 0.0 || !n->has_lut[v]) continue;
+        int kv = n->k[v]; uint64_t ttv = n->tt[v];
+        for (int j = 0; j < kv; j++) {
+            int diff = 0;
+            for (int w = 0; w < 4; w++) {
+                uint64_t iw[6];
+                for (int r = 0; r < kv; r++) iw[r] = n->sim[(size_t)n->ins[v*6+r]*NW + w];
+                iw[j] = ~iw[j];
+                diff += __builtin_popcountll(eval_lut6_w(kv, iw, ttv) ^ n->sim[(size_t)v*NW + w]);
+            }
+            double pj = (double)diff / 256.0;
+            double add = pj * Iv; if (add > 100.0) add = 100.0;
+            int ch = n->ins[v*6+j];
+            n->attr_I[ch] += add;
+            if (n->attr_I[ch] > 1e6) n->attr_I[ch] = 1e6;
+        }
+    }
+    return n_real;
+}
+
+static void cnet_write_blif(const CNet *n, const char *path) {
+    FILE *f = fopen(path, "w"); if (!f) return;
+    fprintf(f, ".model %s\n.inputs", n->model);
+    for(int i=0;i<n->n_pi;i++) fprintf(f, " %s", n->stab.names[n->pis[i]]);
+    fprintf(f, "\n.outputs");
+    for(int i=0;i<n->n_po;i++) fprintf(f, " %s", n->stab.names[n->pos[i]]);
+    fprintf(f, "\n");
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u=n->topo[ti]; if(!n->has_lut[u]) continue; int k=n->k[u];
+        fprintf(f, ".names"); for(int j=0;j<k;j++) fprintf(f, " %s", n->stab.names[n->ins[u*6+j]]); fprintf(f, " %s\n", n->stab.names[u]);
+        if (k==0){ if(n->tt[u]&1ULL) fprintf(f,"1\n"); }
+        else {
+            uint64_t fm=(k==6)?~0ULL:((1ULL<<(1<<k))-1ULL), on=n->tt[u]&fm, off=(~on)&fm;
+            Cube6 co[64], cf[64]; int no=0, nf=0; isop_rec6(k,on,on,k-1,co,&no); isop_rec6(k,off,off,k-1,cf,&nf);
+            int uo=(nf>0 && nf<no); Cube6 *cs=uo?cf:co; int nc=uo?nf:no; char oc=uo?'0':'1';
+            for(int i=0;i<nc;i++){ for(int j=0;j<k;j++) fputc(cs[i].lit[j]==0?'0':(cs[i].lit[j]==1?'1':'-'),f); fprintf(f," %c\n",oc); }
+        }
+    }
+    fprintf(f, ".end\n"); fclose(f);
+}
+
+/* ========================================================================= */
+/* 24-D FEATURE EXTRACTOR WITH EXACT 1-HOP ODC OBSERVABILITY                 */
+/* ========================================================================= */
+static void compute_sib_stats(const CNet *n, int u, int k, const int *ins,
+                              double *p_max_ov, double *p_nsib4, double *p_nh1) {
+    int sib_ids[96], sib_cnt[96], nsib = 0;
+    for (int j = 0; j < k; j++) {
+        int f = ins[j];
+        int deg = n->fo_off[f+1] - n->fo_off[f];
+        if (deg > 48) continue;
+        for (int e = n->fo_off[f]; e < n->fo_off[f+1]; e++) {
+            int v = n->fo_list[e];
+            if (v == u || !is_real_lut(n, v)) continue;
+            int fnd = -1;
+            for (int q = 0; q < nsib; q++) if (sib_ids[q] == v) { fnd = q; break; }
+            if (fnd >= 0) sib_cnt[fnd]++;
+            else if (nsib < 96) { sib_ids[nsib] = v; sib_cnt[nsib] = 1; nsib++; }
+        }
+    }
+    int max_ov = 0, n4 = 0, nh1 = 0, h1_thr = (k > 2) ? (k - 1) : 2;
+    for (int q = 0; q < nsib; q++) {
+        if (sib_cnt[q] > max_ov) max_ov = sib_cnt[q];
+        if (sib_cnt[q] >= 4) n4++;
+        if (sib_cnt[q] >= h1_thr) nh1++;
+    }
+    *p_max_ov = (double)max_ov / 6.0;
+    *p_nsib4  = log2(1.0 + (double)n4) / 4.0;
+    *p_nh1    = log2(1.0 + (double)nh1) / 4.0;
+}
+
+/* Exact 6-variable ANF algebraic degree + linearity space dimension dim L(f) */
+static void compute_alg_feats(int k, uint64_t tt, double *p_danf, double *p_is_aff, double *p_dim_lin) {
+    int nr = 1 << k;
+    uint64_t fm = (k == 6) ? ~0ULL : ((1ULL << nr) - 1ULL);
+    uint64_t anf = tt & fm;
+    for (int j = 0; j < k; j++) {
+        int sh = 1 << j;
+        anf ^= ((anf & V0_6[j]) << sh) & fm;
+    }
+    int dmax = 0;
+    for (int m = 1; m < nr; m++) {
+        if ((anf >> m) & 1ULL) {
+            int pc = __builtin_popcount((unsigned)m);
+            if (pc > dmax) dmax = pc;
+        }
+    }
+    *p_danf = (double)dmax / 6.0;
+    *p_is_aff = (dmax <= 1) ? 1.0 : 0.0;
+
+    /* Count linear structures a in 0..nr-1: f(x^a)^f(x) == const for all x */
+    int n_lin = 1; /* a = 0 always */
+    for (int a = 1; a < nr; a++) {
+        int c0 = (int)((tt & 1ULL) ^ ((tt >> a) & 1ULL));
+        int ok = 1;
+        for (int x = 1; x < nr; x++) {
+            if (((int)(((tt >> x) ^ (tt >> (x ^ a))) & 1ULL)) != c0) { ok = 0; break; }
+        }
+        if (ok) n_lin++;
+    }
+    int dlin = 0; while ((1 << (dlin + 1)) <= n_lin) dlin++;
+    *p_dim_lin = (double)dlin / 6.0;
+}
+
+static double compute_reconv_ratio(const CNet *n, int k, const int *ins) {
+    int tfi2[48], nt = 0, sum_k = 0;
+    for (int j = 0; j < k; j++) {
+        int f = ins[j];
+        if (!n->has_lut[f] || n->k[f] == 0) {
+            sum_k += 1;
+            int d = 0; for (int r = 0; r < nt; r++) if (tfi2[r] == f) d = 1;
+            if (!d && nt < 48) tfi2[nt++] = f;
+        } else {
+            sum_k += n->k[f];
+            for (int r = 0; r < n->k[f]; r++) {
+                int g = n->ins[f*6+r], d = 0;
+                for (int q = 0; q < nt; q++) if (tfi2[q] == g) d = 1;
+                if (!d && nt < 48) tfi2[nt++] = g;
+            }
+        }
+    }
+    return (sum_k > 0) ? ((double)nt / (double)sum_k) : 1.0;
+}
+
+/* Local Ashenhurst move liquidity: fraction of bound sets B (2<=|B|<=k-1) with mu(B) <= 2 */
+static double compute_lut_liquidity(int k, uint64_t tt) {
+    if (k < 3) return 0.0;
+    int max_m = (1 << k) - 1, hits = 0, tot = 0;
+    for (int bm = 3; bm < max_m; bm++) {
+        int nb = __builtin_popcount((unsigned)bm);
+        if (nb < 2 || nb >= k) continue;
+        tot++;
+        int bpos[6], fpos[6], bi = 0, fi = 0;
+        for (int j = 0; j < k; j++) { if ((bm >> j) & 1) bpos[bi++] = j; else fpos[fi++] = j; }
+        int n_b = 1 << nb, n_f = 1 << (k - nb);
+        uint64_t s0 = 0, s1 = 0; int has1 = 0, ok = 1;
+        for (int b = 0; b < n_b; b++) {
+            int base = 0; for (int j = 0; j < nb; j++) if ((b >> j) & 1) base |= (1 << bpos[j]);
+            uint64_t sig = 0;
+            for (int f = 0; f < n_f; f++) {
+                int m = base; for (int j = 0; j < fi; j++) if ((f >> j) & 1) m |= (1 << fpos[j]);
+                if ((tt >> m) & 1ULL) sig |= (1ULL << f);
+            }
+            if (b == 0) s0 = sig;
+            else if (sig == s0) {}
+            else if (!has1) { s1 = sig; has1 = 1; }
+            else if (sig != s1) { ok = 0; break; }
+        }
+        if (ok && has1) hits++;
+    }
+    return (tot > 0) ? ((double)hits / (double)tot) : 0.0;
+}
+
+static void compute_obs1_and_fo(const CNet *n, int u, const double *node_obs1,
+                                double *p_obs1, double *p_min_fo_inf,
+                                double *p_fo_k, double *p_fo_small, double *p_fo_H,
+                                double *p_fo_free, double *p_crit_fo, double *p_obs2, double *p_hcare) {
+    int deg = n->fo_off[u+1] - n->fo_off[u];
+    if (n->is_po[u]) {
+        *p_obs1 = 1.0; *p_min_fo_inf = 1.0; *p_obs2 = 1.0; *p_hcare = n->Hnode[u];
+        if (deg == 0) { *p_fo_k = 0.0; *p_fo_small = 0.0; *p_fo_H = n->Hnode[u]; *p_fo_free = 0.0; *p_crit_fo = (n->req[u]==n->arr[u])?1.0:0.0; return; }
+    }
+    if (deg == 0) { *p_obs1 = 0.0; *p_min_fo_inf = 0.0; *p_fo_k = 0.0; *p_fo_small = 0.0; *p_fo_H = 0.0; *p_fo_free = 0.0; *p_crit_fo = 0.0; *p_obs2 = 0.0; *p_hcare = 0.0; return; }
+
+    uint64_t any_obs[NW];
+    if (n->is_po[u]) { for(int w=0;w<NW;w++) any_obs[w] = ~0ULL; }
+    else { memset(any_obs, 0, sizeof(any_obs)); }
+
+    double min_inf = 1.0, sum_k = 0.0, sum_sm = 0.0, sum_H = 0.0, sum_free = 0.0, sum_crit = 0.0;
+    double prod_unobs2 = 1.0;
+    int n_real_fo = 0, cap_fo = (deg > 16) ? 16 : deg;
+    for (int i = 0; i < cap_fo; i++) {
+        int v = n->fo_list[n->fo_off[u] + i];
+        if (!n->has_lut[v]) continue;
+        int kv = n->k[v];
+        sum_k += (double)kv / 6.0;
+        sum_free += (double)(6 - kv) / 6.0;
+        if (kv <= 4) sum_sm += 1.0;
+        if (n->req[v] <= n->arr[v]) sum_crit += 1.0;
+        sum_H += n->Hnode[v];
+        n_real_fo++;
+        if (!n->is_po[u]) {
+            int diff_v = 0;
+            for (int w = 0; w < NW; w++) {
+                uint64_t iw[6];
+                for (int j = 0; j < kv; j++) {
+                    int x = n->ins[v*6+j];
+                    iw[j] = (x == u) ? (~n->sim[(size_t)x*NW+w]) : n->sim[(size_t)x*NW+w];
+                }
+                uint64_t d = eval_lut6_w(kv, iw, n->tt[v]) ^ n->sim[(size_t)v*NW+w];
+                any_obs[w] |= d;
+                diff_v += __builtin_popcountll(d);
+            }
+            double iv = (double)diff_v / (double)(NW * 64);
+            if (iv < min_inf) min_inf = iv;
+            double v_o1 = node_obs1 ? node_obs1[v] : 1.0;
+            double p2 = iv * v_o1; if (p2 > 1.0) p2 = 1.0;
+            prod_unobs2 *= (1.0 - p2);
+        }
+    }
+    if (!n->is_po[u]) {
+        int tot_obs = 0, care_ones = 0;
+        for (int w = 0; w < NW; w++) {
+            tot_obs += __builtin_popcountll(any_obs[w]);
+            care_ones += __builtin_popcountll(any_obs[w] & n->sim[(size_t)u*NW+w]);
+        }
+        *p_obs1 = (double)tot_obs / (double)(NW * 64);
+        *p_hcare = (tot_obs > 0) ? bin_ent((double)care_ones / (double)tot_obs) : 0.0;
+        *p_min_fo_inf = (n_real_fo > 0) ? min_inf : 0.0;
+        *p_obs2 = (n_real_fo > 0) ? (1.0 - prod_unobs2) : 0.0;
+    }
+    double inv = (n_real_fo > 0) ? (1.0 / (double)n_real_fo) : 1.0;
+    *p_fo_k = sum_k * inv;
+    *p_fo_small = sum_sm * inv;
+    *p_fo_H = sum_H * inv;
+    *p_fo_free = sum_free * inv;
+    *p_crit_fo = sum_crit * inv;
+}
+
+static void extract_node_feat24(const CNet *n, int u, int k, const int *ins, uint64_t tt,
+                                const uint64_t *ysim, int fo_self,
+                                double obs1, double min_fo_inf, double fo_k, double fo_small, double fo_H,
+                                double fo_free, double crit_fo, double obs2, double hcare,
+                                double cached_sib_ov, double cached_nsib4, double cached_nh1,
+                                int depth_mode,
+                                double feat[NF]) {
+    int ones = 0; for (int w=0;w<NW;w++) ones += __builtin_popcountll(ysim[w]);
+    double H = bin_ent((double)ones / (double)(NW*64));
+    double sum_inf = 0.0, psi_inf = 0.0, min_inf = 1.0;
+    for (int j=0;j<k;j++) {
+        int diff = 0;
+        for (int w=0;w<NW;w++) { uint64_t iw[6]; for(int r=0;r<k;r++) iw[r]=n->sim[(size_t)ins[r]*NW+w]; iw[j]=~iw[j]; diff+=__builtin_popcountll(eval_lut6_w(k,iw,tt)^ysim[w]); }
+        double inf = (double)diff / (double)(NW*64);
+        sum_inf += inf; psi_inf += sqrt(inf); if (inf < min_inf) min_inf = inf;
+    }
+    int Nrows = 1 << k, cnt[64]; memset(cnt, 0, (size_t)Nrows * sizeof(int));
+    for (int w=0;w<NW;w++) {
+        uint64_t iw[6]; for(int j=0;j<k;j++) iw[j]=n->sim[(size_t)ins[j]*NW+w];
+        for (int b=0;b<64;b++) { int idx=0; for(int j=0;j<k;j++) idx|=(int)(((iw[j]>>b)&1ULL)<<j); cnt[idx]++; }
+    }
+    double hj=0.0, sh=0.0; for(int j=0;j<k;j++) sh+=n->Hnode[ins[j]];
+    for(int a=0;a<Nrows;a++) if(cnt[a]>0){ double p=(double)cnt[a]/(double)(NW*64); hj-=p*log2(p); }
+    double tc = (sh > hj) ? (sh - hj) : 0.0;
+
+    double fw[64]; for(int a=0;a<Nrows;a++) fw[a]=((tt>>a)&1ULL)?-1.0:1.0;
+    for(int len=1;len<Nrows;len<<=1) for(int i=0;i<Nrows;i+=(len<<1)) for(int j=0;j<len;j++){ double a=fw[i+j],b=fw[i+j+len]; fw[i+j]=a+b; fw[i+j+len]=a-b; }
+    double se=0.0, sd=0.0, invN=1.0/(double)Nrows;
+    for(int a=0;a<Nrows;a++){ double c=fw[a]*invN, p2=c*c; if(p2>1e-12) se-=p2*log2(p2); sd+=p2*(double)__builtin_popcount((unsigned)a); }
+
+    double fi_sfo=0.0, fi_H=0.0, fi_fo1=0.0, fi_fo2=0.0, fi_fo3=0.0, fi_k=0.0;
+    for(int j=0;j<k;j++){
+        int w = ins[j];
+        int fw0 = n->fo[w] + (n->is_po[w] ? 1 : 0);
+        fi_sfo += sqrt((double)fw0);
+        fi_H += n->Hnode[w];
+        if (fw0 == 1 && n->has_lut[w]) fi_fo1 += 1.0;
+        if (fw0 == 2 && n->has_lut[w]) fi_fo2 += 1.0;
+        if (fw0 == 3 && n->has_lut[w]) fi_fo3 += 1.0;
+        fi_k += n->has_lut[w] ? ((double)n->k[w] / 6.0) : 0.0;
+    }
+    double max_sib_ov = cached_sib_ov, n_sib4 = cached_nsib4, n_h1_sib = cached_nh1;
+    if (max_sib_ov < 0.0) compute_sib_stats(n, u, k, ins, &max_sib_ov, &n_sib4, &n_h1_sib);
+    double invk = (k > 0) ? (1.0 / (double)k) : 1.0;
+    double ml = (n->max_lev > 0) ? (double)n->max_lev : 1.0;
+    int sl = n->req[u] - n->arr[u]; if (sl < 0) sl = 0;
+
+    feat[0]  = H;
+    feat[1]  = H * (1.0 - H);
+    feat[2]  = sum_inf / 6.0;
+    feat[3]  = psi_inf / 6.0;
+    feat[4]  = min_inf;
+    feat[5]  = tc / 3.0;
+    feat[6]  = se / 6.0;
+    feat[7]  = sd / 6.0;
+    feat[8]  = sqrt((double)fo_self) / 3.0;
+    feat[9]  = (double)k / 6.0;
+    feat[10] = (fo_self == 1) ? 1.0 : 0.0;
+    feat[11] = (fo_self == 2) ? 1.0 : 0.0;
+    feat[12] = (fi_sfo * invk) / 3.0;
+    feat[13] = fi_H * invk;
+    feat[14] = fi_fo1 * invk;
+    feat[15] = fi_fo2 * invk;
+    feat[16] = fi_k * invk;
+    feat[17] = obs1;
+    feat[18] = min_fo_inf;
+    feat[19] = fo_k;
+    feat[20] = fo_small;
+    feat[21] = fo_H;
+    feat[22] = (double)sl / ml;
+    feat[23] = (sl == 0) ? 1.0 : 0.0;
+    feat[24] = (fo_self == 3) ? 1.0 : 0.0;
+    feat[25] = fi_fo3 * invk;
+    feat[26] = max_sib_ov;
+    feat[27] = n_sib4;
+    feat[28] = fo_free;
+    feat[29] = crit_fo;
+    feat[30] = obs2;
+    feat[31] = (k == 6 && fo_free < 0.01) ? 1.0 : 0.0;
+    feat[32] = compute_reconv_ratio(n, k, ins);
+    feat[33] = (hcare >= 0.0) ? hcare : H;
+    feat[34] = 1.0 - obs1;
+    feat[35] = compute_lut_liquidity(k, tt);
+
+    /* Gen-6 Algebraic (Walsh-Chow, ANF degree, dim L(v)) + Packing + Depth-ACD Geometry */
+    double d_anf = 0.0, is_aff = 0.0, dim_lin = 0.0;
+    compute_alg_feats(k, tt, &d_anf, &is_aff, &dim_lin);
+    double max_chow = 0.0, min_chow = 1.0, max_w2 = 0.0;
+    for (int j = 0; j < k; j++) {
+        double c1 = fabs(fw[1 << j]) * invN;
+        if (c1 > max_chow) max_chow = c1;
+        if (c1 < min_chow) min_chow = c1;
+        for (int r = j + 1; r < k; r++) {
+            double c2 = fabs(fw[(1 << j) | (1 << r)]) * invN;
+            if (c2 > max_w2) max_w2 = c2;
+        }
+    }
+    if (k == 0) min_chow = 0.0;
+    int ma1 = -1, ma2 = -1;
+    for (int j = 0; j < k; j++) {
+        int a = n->arr[ins[j]];
+        if (a > ma1) { ma2 = ma1; ma1 = a; }
+        else if (a > ma2) { ma2 = a; }
+    }
+    int n_cf = 0;
+    if (ma1 >= 0) for (int j = 0; j < k; j++) if (n->arr[ins[j]] == ma1) n_cf++;
+    double arr_gap = (ma1 >= 0 && ma2 >= 0) ? ((double)(ma1 - ma2) / 4.0) : 0.0;
+    if (arr_gap > 1.0) arr_gap = 1.0;
+
+    feat[36] = d_anf;
+    feat[37] = is_aff;
+    feat[38] = max_chow;
+    feat[39] = max_chow - min_chow;
+    feat[40] = max_w2;
+    feat[41] = dim_lin;
+    feat[42] = (k > 4) ? ((double)((k - 4) * (k - 4)) / 4.0) : 0.0;
+    feat[43] = (fo_self == 3) ? ((fo_k >= 0.83) ? 1.0 : 0.5) : 0.0;
+    feat[44] = (k > 0) ? ((double)n_cf / (double)k) : 0.0;
+    feat[45] = arr_gap;
+    feat[46] = n_h1_sib;
+    feat[47] = depth_mode ? 1.0 : 0.0;
+
+    /* Gen-7 OpenAI ETG CAT(0) Geometry + ATG 2-Adic Valuation & Dual-Error Sparsity! */
+    double in_sp = 0.0; int n_pr = 0;
+    if (n->etg_x && k >= 2) {
+        for (int a = 0; a < k; a++) for (int b = a + 1; b < k; b++) {
+            double s = 0.0;
+            for (int d = 0; d < ETG_DIM; d++) {
+                double t = n->etg_x[(size_t)ins[a]*ETG_DIM+d] - n->etg_x[(size_t)ins[b]*ETG_DIM+d];
+                s += t * t;
+            }
+            in_sp += sqrt(s + 1e-12); n_pr++;
+        }
+        if (n_pr > 0) in_sp /= (double)n_pr;
+    }
+    if (in_sp > 2.0) in_sp = 2.0;
+
+    int min_v2 = 6; double max_aff = 0.0;
+    for (int a = 0; a < Nrows; a++) {
+        int aw = (int)llround(fabs(fw[a]));
+        if (aw > 0) { int v2 = __builtin_ctz((unsigned)aw); if (v2 < min_v2) min_v2 = v2; }
+        if (a > 0 && fabs(fw[a]) > max_aff) max_aff = fabs(fw[a]);
+    }
+    double atg_err = (Nrows > 0) ? (((double)Nrows - max_aff) / (2.0 * (double)Nrows)) : 0.0;
+
+    feat[48] = n->etg_W ? n->etg_W[u] : 0.0;
+    feat[49] = n->etg_rho ? n->etg_rho[u] : 0.0;
+    feat[50] = n->etg_grid ? n->etg_grid[u] : 0.0;
+    feat[51] = in_sp * 0.5;
+    feat[52] = (double)min_v2 / 6.0;
+    feat[53] = atg_err;
+
+    /* Gen-8: 6 New O(N) ATG/Algebraic-Geometry + Huanyi Zhou + Anthropic Attribution Features! */
+    /* f[54]: atgNewtonSlope — 2-adic Newton polygon initial slope (min_{|a|=1} nu2(W(a)) - nu2(W(0)))/6 */
+    int v2_0 = 6, v2_1 = 6;
+    {
+        int aw0 = (int)llround(fabs(fw[0]));
+        if (aw0 > 0) { v2_0 = __builtin_ctz((unsigned)aw0); if (v2_0 > 6) v2_0 = 6; }
+        for (int j = 0; j < k; j++) {
+            int aw1 = (int)llround(fabs(fw[1 << j]));
+            if (aw1 > 0) { int t = __builtin_ctz((unsigned)aw1); if (t < v2_1) v2_1 = t; }
+        }
+    }
+    double nwt_slope = (double)(v2_1 - v2_0 + 6) / 12.0;
+
+    /* f[55]: algSympRank — normalized F2 rank of 6x6 Boolean Cross-Hessian D[i][j] = OR_x(d_i d_j f) */
+    uint8_t hmat[6] = {0};
+    for (int i = 0; i < k; i++) {
+        for (int j = i + 1; j < k; j++) {
+            int bi = 1 << i, bj = 1 << j, hit = 0;
+            for (int m = 0; m < Nrows; m++) {
+                if ((m & bi) || (m & bj)) continue;
+                int d2 = (int)(((tt >> m) ^ (tt >> (m | bi)) ^ (tt >> (m | bj)) ^ (tt >> (m | bi | bj))) & 1ULL);
+                if (d2) { hit = 1; break; }
+            }
+            if (hit) { hmat[i] |= (uint8_t)(1u << j); hmat[j] |= (uint8_t)(1u << i); }
+        }
+    }
+    int srank = 0;
+    for (int col = 0; col < k; col++) {
+        int piv = -1;
+        for (int r = srank; r < k; r++) if ((hmat[r] >> col) & 1u) { piv = r; break; }
+        if (piv < 0) continue;
+        uint8_t tmp = hmat[srank]; hmat[srank] = hmat[piv]; hmat[piv] = tmp;
+        for (int r = srank + 1; r < k; r++) if ((hmat[r] >> col) & 1u) hmat[r] ^= hmat[srank];
+        srank++;
+    }
+
+    /* f[56] etgGromovDelta & f[57] etgMatchGap from R^8 pairwise distances of fanins F(v) */
+    double grom = 0.0, mgap = 0.0;
+    if (n->etg_x && k >= 4) {
+        double dm[6][6]; double diam = 1e-6;
+        for (int a = 0; a < k; a++) {
+            dm[a][a] = 0.0;
+            for (int b = a + 1; b < k; b++) {
+                double s = 0.0;
+                for (int d = 0; d < ETG_DIM; d++) {
+                    double t = n->etg_x[(size_t)ins[a]*ETG_DIM+d] - n->etg_x[(size_t)ins[b]*ETG_DIM+d];
+                    s += t * t;
+                }
+                double dd = sqrt(s + 1e-12); dm[a][b] = dm[b][a] = dd;
+                if (dd > diam) diam = dd;
+            }
+        }
+        /* Gromov 4-point hyperbolicity over 4-subsets of fanins */
+        double max_del = 0.0;
+        for (int a = 0; a < k; a++) for (int b = a+1; b < k; b++)
+            for (int c = b+1; c < k; c++) for (int d = c+1; d < k; d++) {
+                double s1 = dm[a][b] + dm[c][d], s2 = dm[a][c] + dm[b][d], s3 = dm[a][d] + dm[b][c];
+                if (s1 < s2) { double t=s1; s1=s2; s2=t; }
+                if (s2 < s3) { double t=s2; s2=s3; s3=t; }
+                if (s1 < s2) { double t=s1; s1=s2; s2=t; }
+                double del = 0.5 * (s1 - s2);
+                if (del > max_del) max_del = del;
+            }
+        grom = max_del / diam; if (grom > 1.0) grom = 1.0;
+
+        /* Star-median sum vs greedy min-weight matching (Zhou fractional-matching capacity gap) */
+        double star_s = 0.0;
+        for (int a = 0; a < k; a++) {
+            double s = 0.0;
+            for (int d = 0; d < ETG_DIM; d++) {
+                double t = n->etg_x[(size_t)u*ETG_DIM+d] - n->etg_x[(size_t)ins[a]*ETG_DIM+d];
+                s += t * t;
+            }
+            star_s += sqrt(s + 1e-12);
+        }
+        double max_m = 0.0;
+        for (int a = 0; a < k; a++) for (int b = a+1; b < k; b++) if (dm[a][b] > max_m) max_m = dm[a][b];
+        mgap = (star_s > 1e-6) ? (max_m / star_s) : 0.0;
+        if (mgap > 1.0) mgap = 1.0;
+    }
+
+    /* f[58]: atgBorderGap — min Hamming distance to column-multiplicity <= 2 across 3|3 splits (k==6) */
+    double bgap = 0.0;
+    if (k == 6) {
+        static const int s3_masks[10] = { 0x07, 0x0B, 0x0D, 0x0E, 0x13, 0x15, 0x19, 0x23, 0x25, 0x29 };
+        int best_flips = 32;
+        for (int si = 0; si < 10; si++) {
+            int bm = s3_masks[si], bp[3], fp[3], bi = 0, fi = 0;
+            for (int j = 0; j < 6; j++) { if ((bm >> j) & 1) bp[bi++] = j; else fp[fi++] = j; }
+            uint8_t cols[8];
+            for (int e = 0; e < 8; e++) {
+                int em = ((e&1)<<bp[0]) | (((e>>1)&1)<<bp[1]) | (((e>>2)&1)<<bp[2]);
+                uint8_t cv = 0;
+                for (int c = 0; c < 8; c++) {
+                    int row = em | ((c&1)<<fp[0]) | (((c>>1)&1)<<fp[1]) | (((c>>2)&1)<<fp[2]);
+                    if ((tt >> row) & 1ULL) cv |= (uint8_t)(1u << c);
+                }
+                cols[e] = cv;
+            }
+            /* Best 2-representative clustering of 8 8-bit columns (exact over pairs of existing cols!) */
+            for (int p = 0; p < 8; p++) for (int q = p; q < 8; q++) {
+                uint8_t r0 = cols[p], r1 = cols[q];
+                int fl = 0;
+                for (int e = 0; e < 8; e++) {
+                    int d0 = __builtin_popcount((unsigned)(cols[e] ^ r0));
+                    int d1 = __builtin_popcount((unsigned)(cols[e] ^ r1));
+                    fl += (d0 < d1) ? d0 : d1;
+                    if (fl >= best_flips) break;
+                }
+                if (fl < best_flips) best_flips = fl;
+            }
+            if (best_flips == 0) break;
+        }
+        bgap = (double)best_flips / 16.0; if (bgap > 1.0) bgap = 1.0;
+    }
+
+    /* f[59]: attrInf — Anthropic Attribution Graph global PO influence log1p(I[u]) / 5.0 */
+    double ainf = n->attr_I ? (log1p(n->attr_I[u]) / 5.0) : 0.0;
+    if (ainf > 2.0) ainf = 2.0;
+
+    feat[54] = nwt_slope;
+    feat[55] = (double)srank / 6.0;
+    feat[56] = grom;
+    feat[57] = mgap;
+    feat[58] = bgap;
+    feat[59] = ainf;
+}
+
+/* ========================================================================= */
+/* 2-HOP BIDIRECTIONAL MESSAGE-PASSING GNN + 3-MODEL ENSEMBLE                */
+/* ========================================================================= */
+typedef struct {
+    double W0[GD][NF], b0[GD];
+    double Wself[GD][GD], Win[GD][GD], Wout[GD][GD], b1[GD];
+    double wout[2][GD], wskip[2][NF], bout[2]; /* Head 0 = Size, Head 1 = Depth */
+} GNNWeights;
+
+typedef struct {
+    uint32_t magic;
+    int n_ens, nf, gd;
+    GNNWeights m[N_ENS];
+} GNNEnsemble;
+
+typedef struct {
+    GNNWeights g, m1, m2;
+    int step;
+} GNNAdam;
+
+static void gnn_init(GNNWeights *w, uint64_t *rng) {
+    memset(w, 0, sizeof(*w));
+    double s0 = sqrt(2.0 / NF), s1 = sqrt(0.5 / GD), so = sqrt(1.0 / GD);
+    for(int i=0;i<GD;i++) for(int j=0;j<NF;j++) w->W0[i][j] = s0 * rng_norm(rng);
+    for(int i=0;i<GD;i++) for(int j=0;j<GD;j++) {
+        w->Wself[i][j] = s1 * rng_norm(rng);
+        w->Win[i][j]   = s1 * rng_norm(rng);
+        w->Wout[i][j]  = s1 * rng_norm(rng);
+    }
+    for(int h=0;h<2;h++){
+        for(int i=0;i<GD;i++) w->wout[h][i] = so * rng_norm(rng);
+        for(int j=0;j<NF;j++) w->wskip[h][j] = 0.05 * rng_norm(rng);
+    }
+}
+
+static inline void gnn_enc0(const GNNWeights *w, const double x[NF], double h0[GD]) {
+    for(int i=0;i<GD;i++){
+        double s = w->b0[i];
+        for(int j=0;j<NF;j++) s += w->W0[i][j] * x[j];
+        h0[i] = (s > 0.0) ? s : 0.05 * s;
+    }
+}
+static inline double gnn_readout(const GNNWeights *w, int head, const double x[NF], const double h0[GD],
+                                 const double m_in[GD], const double m_out[GD]) {
+    double out = w->bout[head];
+    for(int j=0;j<NF;j++) out += w->wskip[head][j] * x[j];
+    for(int i=0;i<GD;i++){
+        double z = w->b1[i];
+        for(int j=0;j<GD;j++) z += w->Wself[i][j]*h0[j] + w->Win[i][j]*m_in[j] + w->Wout[i][j]*m_out[j];
+        double h1 = h0[i] + ((z > 0.0) ? z : 0.05 * z);
+        out += w->wout[head][i] * h1;
+    }
+    return out;
+}
+
+/* Compact graph snapshot (nodes + directed LUT-to-LUT edges for exact 2-hop GNN training!) */
+typedef struct {
+    int base_id, n_nodes, lut_before, lut_after, is_depth;
+    double *feats;     /* [n_nodes * NF] */
+    int *fi_off, *fi_list; /* incoming real-LUT neighbors per node */
+    int *fo_off, *fo_list; /* outgoing real-LUT neighbors per node */
+} GraphSnap;
+
+static void extract_graph_snap(const CNet *n, int base_id, int lb, int la, int is_depth, GraphSnap *s) {
+    int nv = n->stab.count;
+    int *id2idx = (int *)malloc((size_t)nv * sizeof(int));
+    for(int i=0;i<nv;i++) id2idx[i] = -1;
+    int cnt = 0;
+    for(int ti=0;ti<n->n_topo;ti++){ int u=n->topo[ti]; if(is_real_lut(n,u)) id2idx[u]=cnt++; }
+    s->base_id=base_id; s->n_nodes=cnt; s->lut_before=lb; s->lut_after=la; s->is_depth=is_depth;
+    s->feats = (double *)malloc((size_t)cnt * NF * sizeof(double));
+    s->fi_off = (int *)calloc((size_t)(cnt+1), sizeof(int));
+    s->fo_off = (int *)calloc((size_t)(cnt+1), sizeof(int));
+
+    double *node_obs1 = (double *)calloc((size_t)nv, sizeof(double));
+    for(int ti=n->n_topo-1;ti>=0;ti--){
+        int u=n->topo[ti]; int ui = id2idx[u]; if(ui < 0) continue;
+        int fo_u = n->fo[u] + (n->is_po[u] ? 1 : 0);
+        double obs1, mfi, fk, fsm, fH, ffree, cfo, obs2, hcare;
+        compute_obs1_and_fo(n, u, node_obs1, &obs1, &mfi, &fk, &fsm, &fH, &ffree, &cfo, &obs2, &hcare);
+        node_obs1[u] = obs1;
+        extract_node_feat24(n, u, n->k[u], &n->ins[u*6], n->tt[u], &n->sim[(size_t)u*NW], fo_u,
+                            obs1, mfi, fk, fsm, fH, ffree, cfo, obs2, hcare, -1.0, -1.0, -1.0, is_depth, &s->feats[(size_t)ui * NF]);
+        for(int j=0;j<n->k[u];j++){
+            int wi = id2idx[n->ins[u*6+j]];
+            if(wi >= 0){ s->fi_off[ui+1]++; s->fo_off[wi+1]++; }
+        }
+    }
+    free(node_obs1);
+    for(int i=0;i<cnt;i++){ s->fi_off[i+1] += s->fi_off[i]; s->fo_off[i+1] += s->fo_off[i]; }
+    int n_e = s->fi_off[cnt];
+    s->fi_list = (int *)malloc((size_t)(n_e+1) * sizeof(int));
+    s->fo_list = (int *)malloc((size_t)(n_e+1) * sizeof(int));
+    int *ci = (int *)malloc((size_t)cnt * sizeof(int));
+    int *co = (int *)malloc((size_t)cnt * sizeof(int));
+    memcpy(ci, s->fi_off, (size_t)cnt * sizeof(int));
+    memcpy(co, s->fo_off, (size_t)cnt * sizeof(int));
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u=n->topo[ti]; int ui = id2idx[u]; if(ui < 0) continue;
+        for(int j=0;j<n->k[u];j++){
+            int wi = id2idx[n->ins[u*6+j]];
+            if(wi >= 0){ s->fi_list[ci[ui]++] = wi; s->fo_list[co[wi]++] = ui; }
+        }
+    }
+    free(ci); free(co); free(id2idx);
+}
+
+static double gnn_eval_snap(const GNNWeights *w, const GraphSnap *s) {
+    int N = s->n_nodes;
+    double *h0 = (double *)malloc((size_t)N * GD * sizeof(double));
+    for(int u=0;u<N;u++) gnn_enc0(w, &s->feats[(size_t)u*NF], &h0[(size_t)u*GD]);
+    double total = 0.0;
+    for(int u=0;u<N;u++){
+        double m_in[GD]={0}, m_out[GD]={0};
+        int di = s->fi_off[u+1] - s->fi_off[u];
+        if(di > 0){ double inv=1.0/di; for(int e=s->fi_off[u];e<s->fi_off[u+1];e++){ const double *hw=&h0[(size_t)s->fi_list[e]*GD]; for(int d=0;d<GD;d++) m_in[d]+=hw[d]*inv; } }
+        int do_ = s->fo_off[u+1] - s->fo_off[u];
+        if(do_ > 0){ double inv=1.0/do_; for(int e=s->fo_off[u];e<s->fo_off[u+1];e++){ const double *hv=&h0[(size_t)s->fo_list[e]*GD]; for(int d=0;d<GD;d++) m_out[d]+=hv[d]*inv; } }
+        total += gnn_readout(w, s->is_depth ? 1 : 0, &s->feats[(size_t)u*NF], &h0[(size_t)u*GD], m_in, m_out);
+    }
+    free(h0);
+    return total;
+}
+
+static void gnn_accum_snap_grad(const GNNWeights *w, const GraphSnap *s, double scale, GNNWeights *g) {
+    int N = s->n_nodes;
+    double *p0 = (double *)malloc((size_t)N * GD * sizeof(double));
+    double *h0 = (double *)malloc((size_t)N * GD * sizeof(double));
+    double *dh0 = (double *)calloc((size_t)N * GD, sizeof(double));
+
+    for(int u=0;u<N;u++){
+        const double *x = &s->feats[(size_t)u*NF];
+        for(int i=0;i<GD;i++){
+            double acc = w->b0[i]; for(int j=0;j<NF;j++) acc += w->W0[i][j]*x[j];
+            p0[(size_t)u*GD+i] = acc;
+            h0[(size_t)u*GD+i] = (acc > 0.0) ? acc : 0.05 * acc;
+        }
+    }
+    for(int u=0;u<N;u++){
+        const double *x = &s->feats[(size_t)u*NF];
+        const double *hu = &h0[(size_t)u*GD];
+        double m_in[GD]={0}, m_out[GD]={0};
+        int di = s->fi_off[u+1] - s->fi_off[u];
+        if(di > 0){ double inv=1.0/di; for(int e=s->fi_off[u];e<s->fi_off[u+1];e++){ const double *hw=&h0[(size_t)s->fi_list[e]*GD]; for(int d=0;d<GD;d++) m_in[d]+=hw[d]*inv; } }
+        int do_ = s->fo_off[u+1] - s->fo_off[u];
+        if(do_ > 0){ double inv=1.0/do_; for(int e=s->fo_off[u];e<s->fo_off[u+1];e++){ const double *hv=&h0[(size_t)s->fo_list[e]*GD]; for(int d=0;d<GD;d++) m_out[d]+=hv[d]*inv; } }
+
+        int hd = s->is_depth ? 1 : 0;
+        g->bout[hd] += scale;
+        for(int j=0;j<NF;j++) g->wskip[hd][j] += scale * x[j];
+
+        double dz[GD], dm_in[GD]={0}, dm_out[GD]={0};
+        for(int i=0;i<GD;i++){
+            double z = w->b1[i];
+            for(int j=0;j<GD;j++) z += w->Wself[i][j]*hu[j] + w->Win[i][j]*m_in[j] + w->Wout[i][j]*m_out[j];
+            double act = (z > 0.0) ? z : 0.05 * z;
+            double h1 = hu[i] + act;
+            g->wout[hd][i] += scale * h1;
+            double dh1 = scale * w->wout[hd][i];
+            dh0[(size_t)u*GD + i] += dh1; /* residual path */
+            dz[i] = dh1 * ((z > 0.0) ? 1.0 : 0.05);
+            g->b1[i] += dz[i];
+            for(int j=0;j<GD;j++){
+                g->Wself[i][j] += dz[i] * hu[j];
+                g->Win[i][j]   += dz[i] * m_in[j];
+                g->Wout[i][j]  += dz[i] * m_out[j];
+                dh0[(size_t)u*GD + j] += dz[i] * w->Wself[i][j];
+                dm_in[j]  += dz[i] * w->Win[i][j];
+                dm_out[j] += dz[i] * w->Wout[i][j];
+            }
+        }
+        /* Adjoint of mean aggregations */
+        if(di > 0){ double inv=1.0/di; for(int e=s->fi_off[u];e<s->fi_off[u+1];e++){ double *dw=&dh0[(size_t)s->fi_list[e]*GD]; for(int d=0;d<GD;d++) dw[d]+=dm_in[d]*inv; } }
+        if(do_ > 0){ double inv=1.0/do_; for(int e=s->fo_off[u];e<s->fo_off[u+1];e++){ double *dv=&dh0[(size_t)s->fo_list[e]*GD]; for(int d=0;d<GD;d++) dv[d]+=dm_out[d]*inv; } }
+    }
+    for(int u=0;u<N;u++){
+        const double *x = &s->feats[(size_t)u*NF];
+        for(int i=0;i<GD;i++){
+            double dp = dh0[(size_t)u*GD+i] * ((p0[(size_t)u*GD+i] > 0.0) ? 1.0 : 0.05);
+            g->b0[i] += dp;
+            for(int j=0;j<NF;j++) g->W0[i][j] += dp * x[j];
+        }
+    }
+    free(p0); free(h0); free(dh0);
+}
+
+static void adamw_step(GNNWeights *w, GNNAdam *ad, double lr, double wd) {
+    ad->step++;
+    double b1 = 0.9, b2 = 0.999, eps = 1e-8;
+    double bc1 = 1.0 - pow(b1, ad->step), bc2 = 1.0 - pow(b2, ad->step);
+    double *pw = (double *)w, *pg = (double *)&ad->g, *pm1 = (double *)&ad->m1, *pm2 = (double *)&ad->m2;
+    size_t n_par = sizeof(GNNWeights) / sizeof(double);
+    for(size_t i=0;i<n_par;i++){
+        double gr = pg[i];
+        pm1[i] = b1 * pm1[i] + (1.0 - b1) * gr;
+        pm2[i] = b2 * pm2[i] + (1.0 - b2) * gr * gr;
+        double mh = pm1[i] / bc1, vh = pm2[i] / bc2;
+        pw[i] = pw[i] * (1.0 - lr * wd) - lr * mh / (sqrt(vh) + eps);
+    }
+}
+
+/* ========================================================================= */
+/* FAST INCREMENTAL GNN CACHE FOR O(1) DELTA V_ens(G) DURING --play          */
+/* ========================================================================= */
+typedef struct {
+    int nv;
+    double *feat;      /* [nv * NF] */
+    double *h0;        /* [N_ENS * nv * GD] */
+    double *min_sum;   /* [N_ENS * nv * GD] */
+    double *mout_sum;  /* [N_ENS * nv * GD] */
+    int *din, *dout;   /* [nv] counts of real-LUT neighbors */
+    double *node_v;    /* [nv] ensemble mean v(u) */
+} GNNCache;
+
+static void gnn_cache_build(const CNet *n, const GNNEnsemble *ens, int depth_mode, GNNCache *c) {
+    int nv = n->stab.count; c->nv = nv;
+    c->feat     = (double *)calloc((size_t)nv * NF, sizeof(double));
+    c->h0       = (double *)calloc((size_t)N_ENS * nv * GD, sizeof(double));
+    c->min_sum  = (double *)calloc((size_t)N_ENS * nv * GD, sizeof(double));
+    c->mout_sum = (double *)calloc((size_t)N_ENS * nv * GD, sizeof(double));
+    c->din      = (int *)calloc((size_t)nv, sizeof(int));
+    c->dout     = (int *)calloc((size_t)nv, sizeof(int));
+    c->node_v   = (double *)calloc((size_t)nv, sizeof(double));
+
+    double *node_obs1 = (double *)calloc((size_t)nv, sizeof(double));
+    for(int ti=n->n_topo-1;ti>=0;ti--){
+        int u = n->topo[ti]; if(!is_real_lut(n,u)) continue;
+        int fo_u = n->fo[u] + (n->is_po[u] ? 1 : 0);
+        double obs1, mfi, fk, fsm, fH, ffree, cfo, obs2, hcare;
+        compute_obs1_and_fo(n, u, node_obs1, &obs1, &mfi, &fk, &fsm, &fH, &ffree, &cfo, &obs2, &hcare);
+        node_obs1[u] = obs1;
+        extract_node_feat24(n, u, n->k[u], &n->ins[u*6], n->tt[u], &n->sim[(size_t)u*NW], fo_u,
+                            obs1, mfi, fk, fsm, fH, ffree, cfo, obs2, hcare, -1.0, -1.0, -1.0, depth_mode, &c->feat[(size_t)u*NF]);
+        for(int e=0;e<ens->n_ens;e++)
+            gnn_enc0(&ens->m[e], &c->feat[(size_t)u*NF], &c->h0[((size_t)e*nv + u)*GD]);
+    }
+    free(node_obs1);
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u = n->topo[ti]; if(!is_real_lut(n,u)) continue;
+        for(int j=0;j<n->k[u];j++){
+            int w = n->ins[u*6+j];
+            if(!is_real_lut(n,w)) continue;
+            c->din[u]++; c->dout[w]++;
+            for(int e=0;e<ens->n_ens;e++){
+                const double *hw = &c->h0[((size_t)e*nv + w)*GD];
+                const double *hu = &c->h0[((size_t)e*nv + u)*GD];
+                double *mi = &c->min_sum[((size_t)e*nv + u)*GD];
+                double *mo = &c->mout_sum[((size_t)e*nv + w)*GD];
+                for(int d=0;d<GD;d++){ mi[d]+=hw[d]; mo[d]+=hu[d]; }
+            }
+        }
+    }
+    double invE = 1.0 / (double)ens->n_ens;
+    for(int ti=0;ti<n->n_topo;ti++){
+        int u = n->topo[ti]; if(!is_real_lut(n,u)) continue;
+        double acc = 0.0;
+        for(int e=0;e<ens->n_ens;e++){
+            double mi[GD]={0}, mo[GD]={0};
+            if(c->din[u]>0){ double inv=1.0/c->din[u]; const double *s=&c->min_sum[((size_t)e*nv+u)*GD]; for(int d=0;d<GD;d++) mi[d]=s[d]*inv; }
+            if(c->dout[u]>0){ double inv=1.0/c->dout[u]; const double *s=&c->mout_sum[((size_t)e*nv+u)*GD]; for(int d=0;d<GD;d++) mo[d]=s[d]*inv; }
+            acc += gnn_readout(&ens->m[e], depth_mode ? 1 : 0, &c->feat[(size_t)u*NF], &c->h0[((size_t)e*nv+u)*GD], mi, mo);
+        }
+        c->node_v[u] = acc * invE;
+    }
+}
+static void gnn_cache_free(GNNCache *c) {
+    free(c->feat); free(c->h0); free(c->min_sum); free(c->mout_sum); free(c->din); free(c->dout); free(c->node_v);
+}
+
+/* Evaluate ensemble node value given new features x and optional overrides of neighbor sums */
+static double eval_node_ens_with_ins(const CNet *n, const GNNEnsemble *ens, const GNNCache *c, int depth_mode,
+                                     int u, const double x[NF], int k_new, const int *ins_new,
+                                     int override_u, const double ov_h0[N_ENS][GD]) {
+    double acc = 0.0;
+    int nv = c->nv;
+    for(int e=0;e<ens->n_ens;e++){
+        double h0u[GD], mi[GD]={0}, mo[GD]={0};
+        gnn_enc0(&ens->m[e], x, h0u);
+        int di = 0;
+        for(int j=0;j<k_new;j++){
+            int w = ins_new[j];
+            if(!is_real_lut(n,w)) continue;
+            di++;
+            const double *hw = (w == override_u) ? ov_h0[e] : &c->h0[((size_t)e*nv + w)*GD];
+            for(int d=0;d<GD;d++) mi[d] += hw[d];
+        }
+        if(di > 0){ double inv=1.0/di; for(int d=0;d<GD;d++) mi[d]*=inv; }
+        if(c->dout[u] > 0){ double inv=1.0/c->dout[u]; const double *s=&c->mout_sum[((size_t)e*nv+u)*GD]; for(int d=0;d<GD;d++) mo[d]=s[d]*inv; }
+        acc += gnn_readout(&ens->m[e], depth_mode ? 1 : 0, x, h0u, mi, mo);
+    }
+    return acc / (double)ens->n_ens;
+}
+
+static double eval_pin_fo_delta(const GNNEnsemble *ens, const GNNCache *c, int depth_mode, int w, int fo1) {
+    double nf[NF]; memcpy(nf, &c->feat[(size_t)w*NF], sizeof(nf));
+    nf[8] = sqrt((double)fo1) / 3.0; nf[10] = (fo1==1)?1.0:0.0; nf[11] = (fo1==2)?1.0:0.0; nf[24] = (fo1==3)?1.0:0.0;
+    nf[43] = (fo1 == 3) ? ((nf[19] >= 0.83) ? 1.0 : 0.5) : 0.0;
+    double acc = 0.0; int nv = c->nv;
+    for(int e=0;e<ens->n_ens;e++){
+        double h0w[GD], mi[GD]={0}, mo[GD]={0};
+        gnn_enc0(&ens->m[e], nf, h0w);
+        if(c->din[w]>0){ double inv=1.0/c->din[w]; const double *s=&c->min_sum[((size_t)e*nv+w)*GD]; for(int d=0;d<GD;d++) mi[d]=s[d]*inv; }
+        if(c->dout[w]>0){ double inv=1.0/c->dout[w]; const double *s=&c->mout_sum[((size_t)e*nv+w)*GD]; for(int d=0;d<GD;d++) mo[d]=s[d]*inv; }
+        acc += gnn_readout(&ens->m[e], depth_mode ? 1 : 0, nf, h0w, mi, mo);
+    }
+    return (acc / (double)ens->n_ens) - c->node_v[w];
+}
+
+/* ========================================================================= */
+/* ALL 4 EXACT VERIFIED MOVE FAMILIES DRIVEN BY GNN ENSEMBLE DELTA V_ens(G)  */
+/* ========================================================================= */
+static int is_in_tfi(const CNet *n, int root, int target) {
+    if (root == target) return 1;
+    int nv = n->stab.count; static uint32_t *vis = NULL; static int vcap = 0; static uint32_t stamp = 1;
+    if (nv > vcap) { vcap = nv*2+1024; vis = (uint32_t*)realloc(vis,(size_t)vcap*sizeof(uint32_t)); memset(vis,0,(size_t)vcap*sizeof(uint32_t)); }
+    stamp++; int stk[4096], sp=0; stk[sp++]=root; vis[root]=stamp;
+    while(sp>0){ int u=stk[--sp]; if(!n->has_lut[u]) continue; for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j]; if(w==target) return 1; if(vis[w]!=stamp && sp<4095){vis[w]=stamp;stk[sp++]=w;} } }
+    return 0;
+}
+
+static int check_ash2(int ns, const uint8_t *F, const int *S, int B_mask, int A_mask,
+                      int *ku, int *iu, uint64_t *ttu, int *kv, int *iv, uint64_t *ttv) {
+    int nb=0, na=0, bpos[6], apos[5];
+    for(int i=0;i<ns;i++){ if((B_mask>>i)&1) bpos[nb++]=i; if((A_mask>>i)&1) apos[na++]=i; }
+    if(nb<2||nb>6||na>5) return 0;
+    int sh=B_mask&A_mask, n_sh=__builtin_popcount((unsigned)sh); if(n_sh>1) return 0;
+    int sb=-1, sa=-1;
+    if(n_sh==1){ int sv=__builtin_ctz((unsigned)sh); for(int j=0;j<nb;j++) if(bpos[j]==sv) sb=j; for(int j=0;j<na;j++) if(apos[j]==sv) sa=j; }
+    int Br=1<<nb, Ar=1<<na, nsv=1<<n_sh; uint64_t h_tt=0, g_tt=0;
+    for(int sv=0;sv<nsv;sv++){
+        uint64_t cp[2]={0,0}; int np=0;
+        for(int br=0;br<Br;br++){
+            if(n_sh==1&&(((br>>sb)&1)!=sv)) continue;
+            uint64_t pat=0;
+            for(int ar=0;ar<Ar;ar++){
+                if(n_sh==1&&(((ar>>sa)&1)!=sv)) continue;
+                int si=0; for(int j=0;j<nb;j++) if((br>>j)&1) si|=(1<<bpos[j]); for(int j=0;j<na;j++) if((ar>>j)&1) si|=(1<<apos[j]);
+                if(F[si]) pat|=(1ULL<<ar);
+            }
+            int c=-1; for(int q=0;q<np;q++) if(cp[q]==pat){c=q;break;}
+            if(c<0){ if(np>=2) return 0; c=np++; cp[c]=pat; }
+            if(c==1) h_tt|=(1ULL<<br);
+        }
+        for(int c=0;c<np;c++) for(int ar=0;ar<Ar;ar++){ if(n_sh==1&&(((ar>>sa)&1)!=sv)) continue; if((cp[c]>>ar)&1ULL) g_tt|=(1ULL<<((ar<<1)|c)); }
+        if(np==1) for(int ar=0;ar<Ar;ar++){ if(n_sh==1&&(((ar>>sa)&1)!=sv)) continue; if((cp[0]>>ar)&1ULL) g_tt|=(1ULL<<((ar<<1)|1)); }
+    }
+    *ku=nb; for(int j=0;j<nb;j++) iu[j]=S[bpos[j]]; *ttu=h_tt;
+    *kv=na+1; iv[0]=-1; for(int j=0;j<na;j++) iv[j+1]=S[apos[j]]; *ttv=g_tt;
+    return 1;
+}
+
+static int check_shared_diamond(int ns, const uint8_t *F1, const uint8_t *F2, const int *S,
+                                int B_mask, int A1_mask, int A2_mask,
+                                int *ku, int *iu, uint64_t *ttu,
+                                int *kv1, int *iv1, uint64_t *ttv1,
+                                int *kv2, int *iv2, uint64_t *ttv2) {
+    int nb=0, na1=0, na2=0, bpos[6], a1pos[5], a2pos[5];
+    for(int i=0;i<ns;i++){
+        if((B_mask>>i)&1) bpos[nb++]=i;
+        if((A1_mask>>i)&1) a1pos[na1++]=i;
+        if((A2_mask>>i)&1) a2pos[na2++]=i;
+    }
+    if (nb<2 || nb>6 || na1>5 || na2>5) return 0;
+    if ((B_mask & A1_mask) || (B_mask & A2_mask)) return 0;
+    int Br = 1<<nb, A1r = 1<<na1, A2r = 1<<na2;
+    uint64_t col1[2]={0,0}, col2[2]={0,0}; int n_pat = 0; uint64_t h_tt = 0ULL;
+    for (int br = 0; br < Br; br++) {
+        uint64_t p1 = 0ULL, p2 = 0ULL; int b_sidx = 0;
+        for(int j=0;j<nb;j++) if((br>>j)&1) b_sidx |= (1<<bpos[j]);
+        for(int ar=0;ar<A1r;ar++){ int si=b_sidx; for(int j=0;j<na1;j++) if((ar>>j)&1) si|=(1<<a1pos[j]); if(F1[si]) p1|=(1ULL<<ar); }
+        for(int ar=0;ar<A2r;ar++){ int si=b_sidx; for(int j=0;j<na2;j++) if((ar>>j)&1) si|=(1<<a2pos[j]); if(F2[si]) p2|=(1ULL<<ar); }
+        int code = -1; for(int c=0;c<n_pat;c++) if(col1[c]==p1 && col2[c]==p2){ code=c; break; }
+        if (code < 0) { if (n_pat >= 2) return 0; code = n_pat++; col1[code] = p1; col2[code] = p2; }
+        if (code == 1) h_tt |= (1ULL << br);
+    }
+    uint64_t g1_tt = 0ULL, g2_tt = 0ULL;
+    for(int c=0;c<n_pat;c++){
+        for(int ar=0;ar<A1r;ar++) if((col1[c]>>ar)&1ULL) g1_tt |= (1ULL << ((ar<<1)|c));
+        for(int ar=0;ar<A2r;ar++) if((col2[c]>>ar)&1ULL) g2_tt |= (1ULL << ((ar<<1)|c));
+    }
+    if (n_pat == 1) {
+        for(int ar=0;ar<A1r;ar++) if((col1[0]>>ar)&1ULL) g1_tt |= (1ULL << ((ar<<1)|1));
+        for(int ar=0;ar<A2r;ar++) if((col2[0]>>ar)&1ULL) g2_tt |= (1ULL << ((ar<<1)|1));
+    }
+    *ku = nb; for(int j=0;j<nb;j++) iu[j] = S[bpos[j]]; *ttu = h_tt;
+    *kv1 = na1 + 1; iv1[0] = -1; for(int j=0;j<na1;j++) iv1[j+1] = S[a1pos[j]]; *ttv1 = g1_tt;
+    *kv2 = na2 + 1; iv2[0] = -1; for(int j=0;j<na2;j++) iv2[j+1] = S[a2pos[j]]; *ttv2 = g2_tt;
+    return 1;
+}
+
+static inline int fast_sim_rebind_ok(const CNet *n, int v, int nk, const int *new_ins) {
+    int rows_k = 1 << nk; uint64_t must0 = 0, must1 = 0;
+    for (int blk=0;blk<NW;blk++) {
+        uint64_t iw[6], m[64]; m[0]=~0ULL;
+        for(int j=0;j<nk;j++) iw[j]=n->sim[(size_t)new_ins[j]*NW+blk];
+        uint64_t y=n->sim[(size_t)v*NW+blk];
+        for(int j=0;j<nk;j++){ int st=1<<j; uint64_t xj=iw[j], nxj=~xj; for(int i=0;i<st;i++){ uint64_t c=m[i]; m[i]=c&nxj; m[i+st]=c&xj; } }
+        for(int a=0;a<rows_k;a++){ if(m[a]&y) must1|=(1ULL<<a); if(m[a]&(~y)) must0|=(1ULL<<a); }
+        if(must0 & must1) return 0;
+    }
+    return 1;
+}
+
+static int verify_rebind_exact(const CNet *n, int v, int nk, const int *new_ins, uint64_t *p_tt_new) {
+    int kv = n->k[v], roots[12], nr = 0;
+    for(int j=0;j<kv;j++) roots[nr++] = n->ins[v*6+j];
+    for(int j=0;j<nk;j++){ int d=0; for(int r=0;r<nr;r++) if(roots[r]==new_ins[j]) d=1; if(!d && nr<12) roots[nr++]=new_ins[j]; }
+    int cut[16], nc = 0, internal[32], ni = 0;
+    for(int i=0;i<nr;i++) cut[nc++] = roots[i];
+    for(int st=0;st<18 && ni<24;st++){
+        int bi=-1, ba=-1, bd=100;
+        for(int i=0;i<nc;i++){
+            int x=cut[i]; if(!n->has_lut[x]||n->k[x]==0) continue;
+            int add=0; for(int j=0;j<n->k[x];j++){ int y=n->ins[x*6+j],ic=0,ii=0; for(int r=0;r<nc;r++) if(cut[r]==y) ic=1; for(int r=0;r<ni;r++) if(internal[r]==y) ii=1; if(!ic&&!ii) add++; }
+            int del=add-1; if(nc+del>11 || (del>bd || (del==bd && n->arr[x]<=ba))) continue;
+            int io=0; for(int j=0;j<nc;j++) if(j!=i && is_in_tfi(n,cut[j],x)){io=1;break;} if(io) continue;
+            bd=del; ba=n->arr[x]; bi=i;
+        }
+        if(bi<0) break;
+        int x=cut[bi]; internal[ni++]=x; cut[bi]=cut[--nc];
+        for(int j=0;j<n->k[x];j++){ int y=n->ins[x*6+j],ic=0,ii=0; for(int r=0;r<nc;r++) if(cut[r]==y) ic=1; for(int r=0;r<ni;r++) if(internal[r]==y) ii=1; if(!ic&&!ii) cut[nc++]=y; }
+    }
+    if (ni == 0 || nc > 11) return 0;
+    int ord[32], no=0, ui[32]={0};
+    while(no<ni){
+        int pk=-1; for(int i=0;i<ni;i++){ if(ui[i]) continue; int x=internal[i],ok=1; for(int j=0;j<n->k[x];j++){ int y=n->ins[x*6+j]; for(int r=0;r<ni;r++) if(!ui[r]&&internal[r]==y){ok=0;break;} if(!ok) break; } if(ok){pk=i;break;} }
+        if(pk<0) return 0; ui[pk]=1; ord[no++]=internal[pk];
+    }
+    for(int i=0;i<ni;i++) internal[i]=ord[i];
+    int lid[48]; for(int i=0;i<nc;i++) lid[i]=cut[i]; for(int i=0;i<ni;i++) lid[nc+i]=internal[i];
+    int tot=nc+ni, iin[24][6], old_loc[6], new_loc[6];
+    for(int i=0;i<ni;i++){ int x=internal[i]; for(int j=0;j<n->k[x];j++){ int y=n->ins[x*6+j],f=-1; for(int r=0;r<nc+i;r++) if(lid[r]==y){f=r;break;} if(f<0) return 0; iin[i][j]=f; } }
+    for(int j=0;j<kv;j++){ int f=-1; for(int r=0;r<tot;r++) if(lid[r]==n->ins[v*6+j]){f=r;break;} if(f<0) return 0; old_loc[j]=f; }
+    for(int j=0;j<nk;j++){ int f=-1; for(int r=0;r<tot;r++) if(lid[r]==new_ins[j]){f=r;break;} if(f<0) return 0; new_loc[j]=f; }
+    int nrows=1<<nc, nch=(nrows+63)>>6; uint64_t m0=0, m1=0, vals[48];
+    for(int ch=0;ch<nch;ch++){
+        uint64_t valid=(nc<6)?((1ULL<<nrows)-1ULL):~0ULL;
+        for(int i=0;i<nc;i++) vals[i]=(i<6)?BASE6[i]:(((ch>>(i-6))&1)?~0ULL:0ULL);
+        for(int i=0;i<ni;i++){ int x=internal[i]; uint64_t iw[6]; for(int j=0;j<n->k[x];j++) iw[j]=vals[iin[i][j]]; vals[nc+i]=eval_lut6_w(n->k[x],iw,n->tt[x]); }
+        uint64_t iwo[6], iwn[6];
+        for(int j=0;j<kv;j++) iwo[j]=vals[old_loc[j]];
+        for(int j=0;j<nk;j++) iwn[j]=vals[new_loc[j]];
+        uint64_t yo = eval_lut6_w(kv, iwo, n->tt[v]);
+        int rk = 1<<nk;
+        for(int a=0;a<rk;a++){ uint64_t m=valid; for(int j=0;j<nk;j++) m&=((a>>j)&1)?iwn[j]:~iwn[j]; if(m&yo) m1|=(1ULL<<a); if(m&(~yo)) m0|=(1ULL<<a); }
+        if (m0 & m1) return 0;
+    }
+    *p_tt_new = m1; return 1;
+}
+
+static int run_gnn_play_round(CNet *n, const GNNEnsemble *ens, int depth_mode, double sa_T, uint64_t *rng,
+                              int *p_m1, int *p_m2, int *p_m3, int *p_m4, int *p_coll) {
+    GNNCache gc; gnn_cache_build(n, ens, depth_mode, &gc);
+    int m1=0, m2=0, m3=0, m4=0, colls=0;
+
+    /* ---- MOVE 1: Exact fo==1 2-LUT Ashenhurst Repartitioning ---- */
+    for (int ti = 0; ti < n->n_topo; ti++) {
+        int v = n->topo[ti]; if (!is_real_lut(n, v) || n->k[v] < 2) continue;
+        int kv0 = n->k[v];
+        for (int pj = 0; pj < kv0; pj++) {
+            int u = n->ins[v*6+pj];
+            if (!is_real_lut(n, u) || n->k[u] < 2 || n->is_po[u] || n->fo[u] != 1) continue;
+            int S[12], ns = 0;
+            for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j],d=0; for(int r=0;r<ns;r++) if(S[r]==w) d=1; if(!d&&ns<12) S[ns++]=w; }
+            for(int j=0;j<kv0;j++){ int w=n->ins[v*6+j]; if(w==u) continue; int d=0; for(int r=0;r<ns;r++) if(S[r]==w) d=1; if(!d&&ns<12) S[ns++]=w; }
+            if (ns > 10) continue;
+            int nr = 1<<ns; uint8_t F[1024]; int um[6], vm[6];
+            for(int j=0;j<n->k[u];j++) for(int r=0;r<ns;r++) if(S[r]==n->ins[u*6+j]){um[j]=r;break;}
+            for(int j=0;j<kv0;j++){ if(n->ins[v*6+j]==u) vm[j]=-1; else for(int r=0;r<ns;r++) if(S[r]==n->ins[v*6+j]){vm[j]=r;break;} }
+            for(int row=0;row<nr;row++){
+                int ui=0; for(int j=0;j<n->k[u];j++) ui|=(((row>>um[j])&1)<<j);
+                int uv=(int)((n->tt[u]>>ui)&1ULL), vi=0;
+                for(int j=0;j<kv0;j++) vi|=(((vm[j]<0)?uv:((row>>vm[j])&1))<<j);
+                F[row]=(uint8_t)((n->tt[v]>>vi)&1ULL);
+            }
+            if (ns <= 6) {
+                int okd=1; if(depth_mode){ int ma=0; for(int r=0;r<ns;r++) if(n->arr[S[r]]>ma) ma=n->arr[S[r]]; if(ma+1>n->arr[v]) okd=0; }
+                if(okd){ uint64_t ntt=0; for(int row=0;row<nr;row++) if(F[row]) ntt|=(1ULL<<row); int nk=ns, nins[6]; for(int r=0;r<ns;r++) nins[r]=S[r]; trim_lut(&nk,nins,&ntt); n->k[v]=nk; n->tt[v]=ntt; for(int r=0;r<nk;r++) n->ins[v*6+r]=nins[r]; n->has_lut[u]=0; colls++; break; }
+            }
+            int cur_use[10]={0};
+            for(int j=0;j<n->k[u];j++) for(int r=0;r<ns;r++) if(S[r]==n->ins[u*6+j]) cur_use[r]++;
+            for(int j=0;j<kv0;j++) if(n->ins[v*6+j]!=u) for(int r=0;r<ns;r++) if(S[r]==n->ins[v*6+j]) cur_use[r]++;
+            int full=(1<<ns)-1, fo_v = n->fo[v] + (n->is_po[v]?1:0);
+            double best_dV = 0.0; int found = 0, bku=0, bkv=0, biu[6], biv[6]; uint64_t bttu=0, bttv=0, busim[NW];
+            double v_obs1=gc.feat[(size_t)v*NF+17], v_mfi=gc.feat[(size_t)v*NF+18], v_fk=gc.feat[(size_t)v*NF+19], v_fsm=gc.feat[(size_t)v*NF+20], v_fH=gc.feat[(size_t)v*NF+21];
+
+            for(int bm=3; bm<full; bm++){
+                int nb=__builtin_popcount((unsigned)bm); if(nb<2||nb>6) continue;
+                int am=full^bm, na=ns-nb; if(na>5) continue;
+                if(depth_mode){
+                    int mab=0; for(int r=0;r<ns;r++) if(((bm>>r)&1)&&n->arr[S[r]]>mab) mab=n->arr[S[r]]; if(mab+1>n->arr[u]) continue;
+                    int maa=mab+1; for(int r=0;r<ns;r++) if(((am>>r)&1)&&n->arr[S[r]]>maa) maa=n->arr[S[r]]; if(maa+1>n->arr[v]) continue;
+                }
+                int ku1, kv1, iu1[6], iv1[6]; uint64_t ttu1, ttv1;
+                if(!check_ash2(ns, F, S, bm, am, &ku1, iu1, &ttu1, &kv1, iv1, &ttv1)) continue;
+                iv1[0]=u; trim_lut(&ku1,iu1,&ttu1); trim_lut(&kv1,iv1,&ttv1);
+                int u_used=0; for(int j=0;j<kv1;j++) if(iv1[j]==u) u_used=1;
+                if(!u_used){ n->k[v]=kv1; n->tt[v]=ttv1; for(int j=0;j<kv1;j++) n->ins[v*6+j]=iv1[j]; n->has_lut[u]=0; colls++; found=-1; break; }
+
+                uint64_t usim[NW];
+                for(int w=0;w<NW;w++){ uint64_t iw[6]; for(int j=0;j<ku1;j++) iw[j]=n->sim[(size_t)iu1[j]*NW+w]; usim[w]=eval_lut6_w(ku1,iw,ttu1); }
+                int new_use[10]={0};
+                for(int j=0;j<ku1;j++) for(int r=0;r<ns;r++) if(S[r]==iu1[j]) new_use[r]++;
+                for(int j=0;j<kv1;j++) if(iv1[j]!=u) for(int r=0;r<ns;r++) if(S[r]==iv1[j]) new_use[r]++;
+
+                double dV = 0.0;
+                for(int r=0;r<ns;r++) if(new_use[r]!=cur_use[r]){
+                    int w=S[r];
+                    if(is_real_lut(n,w)){ int fo1=n->fo[w]+(n->is_po[w]?1:0)-cur_use[r]+new_use[r]; if(fo1<0) fo1=0; dV += eval_pin_fo_delta(ens, &gc, depth_mode, w,fo1); }
+                    n->fo[w] += (new_use[r]-cur_use[r]);
+                }
+                uint64_t old_usim[NW]; double old_Hu=n->Hnode[u];
+                memcpy(old_usim,&n->sim[(size_t)u*NW],sizeof(old_usim)); memcpy(&n->sim[(size_t)u*NW],usim,sizeof(usim));
+                int o1=0; for(int w=0;w<NW;w++) o1+=__builtin_popcountll(usim[w]); n->Hnode[u]=bin_ent((double)o1/(double)(NW*64));
+                /* Exact 1-hop observability of u inside new v! */
+                int u_diff=0;
+                for(int w=0;w<NW;w++){ uint64_t iw[6]; for(int j=0;j<kv1;j++){ int x=iv1[j]; iw[j]=(x==u)?(~usim[w]):n->sim[(size_t)x*NW+w]; } u_diff+=__builtin_popcountll(eval_lut6_w(kv1,iw,ttv1)^n->sim[(size_t)v*NW+w]); }
+                double u_obs1 = (double)u_diff / (double)(NW*64);
+                double fu1[NF], fv1[NF];
+                extract_node_feat24(n, u, ku1, iu1, ttu1, usim, 1, u_obs1, u_obs1, (double)kv1/6.0, (kv1<=4)?1.0:0.0, n->Hnode[v], (double)(6-kv1)/6.0, (n->req[v]<=n->arr[v])?1.0:0.0, u_obs1*v_obs1, -1.0, gc.feat[(size_t)u*NF+26], gc.feat[(size_t)u*NF+27], gc.feat[(size_t)u*NF+46], depth_mode, fu1);
+                extract_node_feat24(n, v, kv1, iv1, ttv1, &n->sim[(size_t)v*NW], fo_v, v_obs1, v_mfi, v_fk, v_fsm, v_fH, gc.feat[(size_t)v*NF+28], gc.feat[(size_t)v*NF+29], gc.feat[(size_t)v*NF+30], gc.feat[(size_t)v*NF+33], gc.feat[(size_t)v*NF+26], gc.feat[(size_t)v*NF+27], gc.feat[(size_t)v*NF+46], depth_mode, fv1);
+                double ov_h0[N_ENS][GD];
+                for(int e=0;e<ens->n_ens;e++) gnn_enc0(&ens->m[e], fu1, ov_h0[e]);
+                dV += (eval_node_ens_with_ins(n, ens, &gc, depth_mode,  u, fu1, ku1, iu1, -1, ov_h0) - gc.node_v[u]);
+                dV += (eval_node_ens_with_ins(n, ens, &gc, depth_mode,  v, fv1, kv1, iv1,  u, ov_h0) - gc.node_v[v]);
+                memcpy(&n->sim[(size_t)u*NW],old_usim,sizeof(old_usim)); n->Hnode[u]=old_Hu;
+                for(int r=0;r<ns;r++) if(new_use[r]!=cur_use[r]) n->fo[S[r]] -= (new_use[r]-cur_use[r]);
+
+                int acc = (dV < best_dV - 1e-5);
+                if (!acc && sa_T > 1e-5 && !found && dV > 1e-5 && dV < 0.5) { if(rng_unif(rng) < exp(-dV/sa_T)) acc=1; }
+                if (acc) { best_dV=dV; found=1; bku=ku1; bkv=kv1; memcpy(biu,iu1,sizeof(iu1)); memcpy(biv,iv1,sizeof(iv1)); bttu=ttu1; bttv=ttv1; memcpy(busim,usim,sizeof(usim)); }
+            }
+            if (found == 1) {
+                for(int j=0;j<n->k[u];j++) n->fo[n->ins[u*6+j]]--;
+                for(int j=0;j<n->k[v];j++) n->fo[n->ins[v*6+j]]--;
+                n->k[u]=bku; n->tt[u]=bttu; for(int j=0;j<bku;j++){n->ins[u*6+j]=biu[j];n->fo[biu[j]]++;}
+                n->k[v]=bkv; n->tt[v]=bttv; for(int j=0;j<bkv;j++){n->ins[v*6+j]=biv[j];n->fo[biv[j]]++;}
+                memcpy(&n->sim[(size_t)u*NW],busim,sizeof(busim));
+                int o1=0; for(int w=0;w<NW;w++) o1+=__builtin_popcountll(busim[w]); n->Hnode[u]=bin_ent((double)o1/(double)(NW*64));
+                m1++; break;
+            } else if (found < 0) break;
+        }
+    }
+    gnn_cache_free(&gc);
+    cnet_rebuild(n);
+    gnn_cache_build(n, ens, depth_mode, &gc);
+
+    /* ---- MOVE 2: Exact fo==2 Shared-Diamond 3-LUT Refactoring ---- */
+    for (int ti = 0; ti < n->n_topo; ti++) {
+        int u = n->topo[ti];
+        if (!is_real_lut(n, u) || n->k[u] < 2 || n->is_po[u] || n->fo[u] != 2) continue;
+        if (n->fo_off[u+1] - n->fo_off[u] != 2) continue;
+        int v1 = n->fo_list[n->fo_off[u]], v2 = n->fo_list[n->fo_off[u]+1];
+        if (v1 == v2 || !is_real_lut(n, v1) || !is_real_lut(n, v2) || n->k[v1] < 2 || n->k[v2] < 2) continue;
+        int cnt1=0, cnt2=0;
+        for(int j=0;j<n->k[v1];j++) if(n->ins[v1*6+j]==u) cnt1++;
+        for(int j=0;j<n->k[v2];j++) if(n->ins[v2*6+j]==u) cnt2++;
+        if (cnt1 != 1 || cnt2 != 1) continue;
+        if (is_in_tfi(n, v1, v2) || is_in_tfi(n, v2, v1)) continue;
+
+        int S[14], ns = 0;
+        for(int j=0;j<n->k[u];j++){ int w=n->ins[u*6+j],d=0; for(int r=0;r<ns;r++) if(S[r]==w) d=1; if(!d&&ns<14) S[ns++]=w; }
+        for(int j=0;j<n->k[v1];j++){ int w=n->ins[v1*6+j]; if(w==u) continue; int d=0; for(int r=0;r<ns;r++) if(S[r]==w) d=1; if(!d&&ns<14) S[ns++]=w; }
+        for(int j=0;j<n->k[v2];j++){ int w=n->ins[v2*6+j]; if(w==u) continue; int d=0; for(int r=0;r<ns;r++) if(S[r]==w) d=1; if(!d&&ns<14) S[ns++]=w; }
+        if (ns > 10) continue;
+
+        int nr = 1<<ns; uint8_t F1[1024], F2[1024]; int um[6], v1m[6], v2m[6];
+        for(int j=0;j<n->k[u];j++) for(int r=0;r<ns;r++) if(S[r]==n->ins[u*6+j]){um[j]=r;break;}
+        for(int j=0;j<n->k[v1];j++){ if(n->ins[v1*6+j]==u) v1m[j]=-1; else for(int r=0;r<ns;r++) if(S[r]==n->ins[v1*6+j]){v1m[j]=r;break;} }
+        for(int j=0;j<n->k[v2];j++){ if(n->ins[v2*6+j]==u) v2m[j]=-1; else for(int r=0;r<ns;r++) if(S[r]==n->ins[v2*6+j]){v2m[j]=r;break;} }
+        for(int row=0;row<nr;row++){
+            int ui=0; for(int j=0;j<n->k[u];j++) ui|=(((row>>um[j])&1)<<j);
+            int uv=(int)((n->tt[u]>>ui)&1ULL), i1=0, i2=0;
+            for(int j=0;j<n->k[v1];j++) i1|=(((v1m[j]<0)?uv:((row>>v1m[j])&1))<<j);
+            for(int j=0;j<n->k[v2];j++) i2|=(((v2m[j]<0)?uv:((row>>v2m[j])&1))<<j);
+            F1[row]=(uint8_t)((n->tt[v1]>>i1)&1ULL); F2[row]=(uint8_t)((n->tt[v2]>>i2)&1ULL);
+        }
+        int ess1=0, ess2=0;
+        for(int r=0;r<ns;r++){ int bit=1<<r; for(int row=0;row<nr;row++) if(!(row&bit)){ if(F1[row]!=F1[row|bit]){ess1|=bit;break;} } for(int row=0;row<nr;row++) if(!(row&bit)){ if(F2[row]!=F2[row|bit]){ess2|=bit;break;} } }
+        if (__builtin_popcount((unsigned)ess1) <= 6 && __builtin_popcount((unsigned)ess2) <= 6) {
+            int okd = 1;
+            if (depth_mode) { int ma1=0,ma2=0; for(int r=0;r<ns;r++){ if(((ess1>>r)&1)&&n->arr[S[r]]>ma1) ma1=n->arr[S[r]]; if(((ess2>>r)&1)&&n->arr[S[r]]>ma2) ma2=n->arr[S[r]]; } if(ma1+1>n->arr[v1]||ma2+1>n->arr[v2]) okd=0; }
+            if (okd) {
+                int i1[6],i2[6],k1=0,k2=0,p1[6],p2[6];
+                for(int r=0;r<ns;r++){ if((ess1>>r)&1){p1[k1]=r;i1[k1++]=S[r];} if((ess2>>r)&1){p2[k2]=r;i2[k2++]=S[r];} }
+                uint64_t t1=0,t2=0;
+                for(int a=0;a<(1<<k1);a++){ int rw=0; for(int j=0;j<k1;j++) if((a>>j)&1) rw|=(1<<p1[j]); if(F1[rw]) t1|=(1ULL<<a); }
+                for(int a=0;a<(1<<k2);a++){ int rw=0; for(int j=0;j<k2;j++) if((a>>j)&1) rw|=(1<<p2[j]); if(F2[rw]) t2|=(1ULL<<a); }
+                trim_lut(&k1,i1,&t1); trim_lut(&k2,i2,&t2);
+                n->k[v1]=k1; n->tt[v1]=t1; for(int j=0;j<k1;j++) n->ins[v1*6+j]=i1[j];
+                n->k[v2]=k2; n->tt[v2]=t2; for(int j=0;j<k2;j++) n->ins[v2*6+j]=i2[j];
+                n->has_lut[u]=0; colls++; continue;
+            }
+        }
+        int cur_use[10]={0};
+        for(int j=0;j<n->k[u];j++) for(int r=0;r<ns;r++) if(S[r]==n->ins[u*6+j]) cur_use[r]++;
+        for(int j=0;j<n->k[v1];j++) if(n->ins[v1*6+j]!=u) for(int r=0;r<ns;r++) if(S[r]==n->ins[v1*6+j]) cur_use[r]++;
+        for(int j=0;j<n->k[v2];j++) if(n->ins[v2*6+j]!=u) for(int r=0;r<ns;r++) if(S[r]==n->ins[v2*6+j]) cur_use[r]++;
+
+        int full=(1<<ns)-1, min_av=(n->arr[v1]<n->arr[v2])?n->arr[v1]:n->arr[v2];
+        int fo_v1=n->fo[v1]+(n->is_po[v1]?1:0), fo_v2=n->fo[v2]+(n->is_po[v2]?1:0);
+        double best_dV = 0.0; int found = 0, bku=0, bkv1=0, bkv2=0, biu[6], biv1[6], biv2[6];
+        uint64_t bttu=0, bttv1=0, bttv2=0, busim[NW];
+
+        for(int bm=3; bm<full; bm++){
+            int nb=__builtin_popcount((unsigned)bm); if(nb<2||nb>6) continue;
+            int a1m=ess1&(~bm), a2m=ess2&(~bm);
+            if(__builtin_popcount((unsigned)a1m)>5 || __builtin_popcount((unsigned)a2m)>5) continue;
+            if(depth_mode){
+                int mab=0; for(int r=0;r<ns;r++) if(((bm>>r)&1)&&n->arr[S[r]]>mab) mab=n->arr[S[r]];
+                if(mab+1>n->arr[u] || mab+1>min_av-1) continue;
+                int ma1=mab+1, ma2=mab+1;
+                for(int r=0;r<ns;r++){ if(((a1m>>r)&1)&&n->arr[S[r]]>ma1) ma1=n->arr[S[r]]; if(((a2m>>r)&1)&&n->arr[S[r]]>ma2) ma2=n->arr[S[r]]; }
+                if(ma1+1>n->arr[v1] || ma2+1>n->arr[v2]) continue;
+            }
+            int ku1, kv1, kv2, iu1[6], iv1[6], iv2[6]; uint64_t ttu1, ttv1, ttv2;
+            if(!check_shared_diamond(ns, F1, F2, S, bm, a1m, a2m, &ku1, iu1, &ttu1, &kv1, iv1, &ttv1, &kv2, iv2, &ttv2)) continue;
+            iv1[0]=u; iv2[0]=u; trim_lut(&ku1,iu1,&ttu1); trim_lut(&kv1,iv1,&ttv1); trim_lut(&kv2,iv2,&ttv2);
+            int u1=0, u2=0; for(int j=0;j<kv1;j++) if(iv1[j]==u) u1=1; for(int j=0;j<kv2;j++) if(iv2[j]==u) u2=1;
+            if(!u1 && !u2){
+                n->k[v1]=kv1; n->tt[v1]=ttv1; for(int j=0;j<kv1;j++) n->ins[v1*6+j]=iv1[j];
+                n->k[v2]=kv2; n->tt[v2]=ttv2; for(int j=0;j<kv2;j++) n->ins[v2*6+j]=iv2[j];
+                n->has_lut[u]=0; colls++; found=-1; break;
+            }
+            uint64_t usim[NW];
+            for(int w=0;w<NW;w++){ uint64_t iw[6]; for(int j=0;j<ku1;j++) iw[j]=n->sim[(size_t)iu1[j]*NW+w]; usim[w]=eval_lut6_w(ku1,iw,ttu1); }
+            int new_use[10]={0};
+            for(int j=0;j<ku1;j++) for(int r=0;r<ns;r++) if(S[r]==iu1[j]) new_use[r]++;
+            for(int j=0;j<kv1;j++) if(iv1[j]!=u) for(int r=0;r<ns;r++) if(S[r]==iv1[j]) new_use[r]++;
+            for(int j=0;j<kv2;j++) if(iv2[j]!=u) for(int r=0;r<ns;r++) if(S[r]==iv2[j]) new_use[r]++;
+
+            double dV = 0.0;
+            for(int r=0;r<ns;r++) if(new_use[r]!=cur_use[r]){
+                int w=S[r];
+                if(is_real_lut(n,w)){ int fo1=n->fo[w]+(n->is_po[w]?1:0)-cur_use[r]+new_use[r]; if(fo1<0) fo1=0; dV += eval_pin_fo_delta(ens, &gc, depth_mode, w,fo1); }
+                n->fo[w] += (new_use[r]-cur_use[r]);
+            }
+            uint64_t old_usim[NW]; double old_Hu=n->Hnode[u];
+            memcpy(old_usim,&n->sim[(size_t)u*NW],sizeof(old_usim)); memcpy(&n->sim[(size_t)u*NW],usim,sizeof(usim));
+            int o1=0; for(int w=0;w<NW;w++) o1+=__builtin_popcountll(usim[w]); n->Hnode[u]=bin_ent((double)o1/(double)(NW*64));
+            int d1=0, d2=0, da=0;
+            for(int w=0;w<NW;w++){
+                uint64_t iw1[6], iw2[6];
+                for(int j=0;j<kv1;j++){ int x=iv1[j]; iw1[j]=(x==u)?(~usim[w]):n->sim[(size_t)x*NW+w]; }
+                for(int j=0;j<kv2;j++){ int x=iv2[j]; iw2[j]=(x==u)?(~usim[w]):n->sim[(size_t)x*NW+w]; }
+                uint64_t x1 = u1 ? (eval_lut6_w(kv1,iw1,ttv1)^n->sim[(size_t)v1*NW+w]) : 0ULL;
+                uint64_t x2 = u2 ? (eval_lut6_w(kv2,iw2,ttv2)^n->sim[(size_t)v2*NW+w]) : 0ULL;
+                d1+=__builtin_popcountll(x1); d2+=__builtin_popcountll(x2); da+=__builtin_popcountll(x1|x2);
+            }
+            double u_obs1=(double)da/(double)(NW*64), i1p=(double)d1/(double)(NW*64), i2p=(double)d2/(double)(NW*64);
+            double u_mfi = (u1&&u2)?((i1p<i2p)?i1p:i2p):(u1?i1p:i2p);
+            int u_fo = u1 + u2;
+            double u_fk = ((u1?(double)kv1:0.0)+(u2?(double)kv2:0.0))/(6.0*u_fo);
+            double u_fsm = ((u1&&(kv1<=4)?1.0:0.0)+(u2&&(kv2<=4)?1.0:0.0))/(double)u_fo;
+            double u_fH = ((u1?n->Hnode[v1]:0.0)+(u2?n->Hnode[v2]:0.0))/(double)u_fo;
+            double fu1[NF], fv1[NF], fv2[NF];
+            double u_ff = ((u1?(double)(6-kv1):0.0)+(u2?(double)(6-kv2):0.0))/(6.0*u_fo);
+            double u_cf = ((u1&&(n->req[v1]<=n->arr[v1])?1.0:0.0)+(u2&&(n->req[v2]<=n->arr[v2])?1.0:0.0))/(double)u_fo;
+            double u_o2 = 1.0 - (1.0 - (u1?i1p*gc.feat[(size_t)v1*NF+17]:0.0)) * (1.0 - (u2?i2p*gc.feat[(size_t)v2*NF+17]:0.0));
+            extract_node_feat24(n, u, ku1, iu1, ttu1, usim, u_fo, u_obs1, u_mfi, u_fk, u_fsm, u_fH, u_ff, u_cf, u_o2, -1.0, gc.feat[(size_t)u*NF+26], gc.feat[(size_t)u*NF+27], gc.feat[(size_t)u*NF+46], depth_mode, fu1);
+            extract_node_feat24(n, v1, kv1, iv1, ttv1, &n->sim[(size_t)v1*NW], fo_v1, gc.feat[(size_t)v1*NF+17], gc.feat[(size_t)v1*NF+18], gc.feat[(size_t)v1*NF+19], gc.feat[(size_t)v1*NF+20], gc.feat[(size_t)v1*NF+21], gc.feat[(size_t)v1*NF+28], gc.feat[(size_t)v1*NF+29], gc.feat[(size_t)v1*NF+30], gc.feat[(size_t)v1*NF+33], gc.feat[(size_t)v1*NF+26], gc.feat[(size_t)v1*NF+27], gc.feat[(size_t)v1*NF+46], depth_mode, fv1);
+            extract_node_feat24(n, v2, kv2, iv2, ttv2, &n->sim[(size_t)v2*NW], fo_v2, gc.feat[(size_t)v2*NF+17], gc.feat[(size_t)v2*NF+18], gc.feat[(size_t)v2*NF+19], gc.feat[(size_t)v2*NF+20], gc.feat[(size_t)v2*NF+21], gc.feat[(size_t)v2*NF+28], gc.feat[(size_t)v2*NF+29], gc.feat[(size_t)v2*NF+30], gc.feat[(size_t)v2*NF+33], gc.feat[(size_t)v2*NF+26], gc.feat[(size_t)v2*NF+27], gc.feat[(size_t)v2*NF+46], depth_mode, fv2);
+            double ov_h0[N_ENS][GD];
+            for(int e=0;e<ens->n_ens;e++) gnn_enc0(&ens->m[e], fu1, ov_h0[e]);
+            dV += (eval_node_ens_with_ins(n, ens, &gc, depth_mode,  u, fu1, ku1, iu1, -1, ov_h0) - gc.node_v[u]);
+            dV += (eval_node_ens_with_ins(n, ens, &gc, depth_mode,  v1, fv1, kv1, iv1, u, ov_h0) - gc.node_v[v1]);
+            dV += (eval_node_ens_with_ins(n, ens, &gc, depth_mode,  v2, fv2, kv2, iv2, u, ov_h0) - gc.node_v[v2]);
+            memcpy(&n->sim[(size_t)u*NW],old_usim,sizeof(old_usim)); n->Hnode[u]=old_Hu;
+            for(int r=0;r<ns;r++) if(new_use[r]!=cur_use[r]) n->fo[S[r]] -= (new_use[r]-cur_use[r]);
+
+            int acc = (dV < best_dV - 1e-5);
+            if (!acc && sa_T > 1e-5 && !found && dV > 1e-5 && dV < 0.5) { if(rng_unif(rng) < exp(-dV/sa_T)) acc=1; }
+            if (acc) { best_dV=dV; found=1; bku=ku1; bkv1=kv1; bkv2=kv2; memcpy(biu,iu1,sizeof(iu1)); memcpy(biv1,iv1,sizeof(iv1)); memcpy(biv2,iv2,sizeof(iv2)); bttu=ttu1; bttv1=ttv1; bttv2=ttv2; memcpy(busim,usim,sizeof(usim)); }
+        }
+        if (found == 1) {
+            for(int j=0;j<n->k[u];j++) n->fo[n->ins[u*6+j]]--;
+            for(int j=0;j<n->k[v1];j++) n->fo[n->ins[v1*6+j]]--;
+            for(int j=0;j<n->k[v2];j++) n->fo[n->ins[v2*6+j]]--;
+            n->k[u]=bku; n->tt[u]=bttu; for(int j=0;j<bku;j++){n->ins[u*6+j]=biu[j];n->fo[biu[j]]++;}
+            n->k[v1]=bkv1; n->tt[v1]=bttv1; for(int j=0;j<bkv1;j++){n->ins[v1*6+j]=biv1[j];n->fo[biv1[j]]++;}
+            n->k[v2]=bkv2; n->tt[v2]=bttv2; for(int j=0;j<bkv2;j++){n->ins[v2*6+j]=biv2[j];n->fo[biv2[j]]++;}
+            memcpy(&n->sim[(size_t)u*NW],busim,sizeof(busim));
+            int o1=0; for(int w=0;w<NW;w++) o1+=__builtin_popcountll(busim[w]); n->Hnode[u]=bin_ent((double)o1/(double)(NW*64));
+            m2++;
+        }
+    }
+    gnn_cache_free(&gc);
+    cnet_rebuild(n);
+    gnn_cache_build(n, ens, depth_mode, &gc);
+
+    /* ---- MOVES 3 & 4: Grandparent + Sibling 1-Pin AND Simultaneous 2-to-1 Pin Compression ---- */
+    double dummy_ov[N_ENS][GD]; memset(dummy_ov, 0, sizeof(dummy_ov));
+    for (int ti = 0; ti < n->n_topo; ti++) {
+        int v = n->topo[ti]; if (!is_real_lut(n, v) || n->k[v] < 2) continue;
+        int kv = n->k[v], cands[48], nc = 0;
+        for(int j=0;j<kv;j++){
+            int f=n->ins[v*6+j]; if(!n->has_lut[f]) continue;
+            for(int r=0;r<n->k[f];r++){ int w=n->ins[f*6+r]; if(w==v) continue; int d=0; for(int q=0;q<kv;q++) if(n->ins[v*6+q]==w) d=1; for(int q=0;q<nc;q++) if(cands[q]==w) d=1; if(!d&&nc<28) cands[nc++]=w; }
+        }
+        int sib_ids[64], sib_cnt[64], nsib = 0;
+        for(int j=0;j<kv;j++){
+            int f=n->ins[v*6+j], deg=n->fo_off[f+1]-n->fo_off[f];
+            if(deg > 24) continue;
+            for(int e=n->fo_off[f];e<n->fo_off[f+1];e++){
+                int w=n->fo_list[e]; if(w==v || !is_real_lut(n,w)) continue;
+                if(depth_mode && n->arr[w]+1 > n->arr[v]) continue;
+                int fnd=-1; for(int q=0;q<nsib;q++) if(sib_ids[q]==w){fnd=q;break;}
+                if(fnd>=0) sib_cnt[fnd]++; else if(nsib<64){ sib_ids[nsib]=w; sib_cnt[nsib]=1; nsib++; }
+            }
+        }
+        for(int q=0;q<nsib && nc<48;q++){
+            if(sib_cnt[q] < 2) continue;
+            int w=sib_ids[q], d=0; for(int r=0;r<kv;r++) if(n->ins[v*6+r]==w) d=1; for(int r=0;r<nc;r++) if(cands[r]==w) d=1;
+            if(!d) cands[nc++] = w;
+        }
+        if (nc == 0) continue;
+
+        int fo_v = n->fo[v] + (n->is_po[v]?1:0);
+        double v_obs1=gc.feat[(size_t)v*NF+17], v_mfi=gc.feat[(size_t)v*NF+18], v_fk=gc.feat[(size_t)v*NF+19], v_fsm=gc.feat[(size_t)v*NF+20], v_fH=gc.feat[(size_t)v*NF+21];
+        double best_dV = 0.0; int best_nk = 0, best_nins[6], best_type = 0; uint64_t best_tt = 0;
+
+        /* Move 3: 1-Pin Rebind */
+        for(int pj=0; pj<kv; pj++){
+            int old_w = n->ins[v*6+pj];
+            for(int ci=0; ci<nc; ci++){
+                int w = cands[ci];
+                if(depth_mode && n->arr[w]+1 > n->arr[v]) continue;
+                int nins[6]; for(int j=0;j<kv;j++) nins[j]=(j==pj)?w:n->ins[v*6+j];
+                if(!fast_sim_rebind_ok(n, v, kv, nins)) continue;
+                if(!depth_mode && is_in_tfi(n, w, v)) continue;
+                uint64_t tt_ex = 0; if(!verify_rebind_exact(n, v, kv, nins, &tt_ex)) continue;
+                int nk = kv; trim_lut(&nk, nins, &tt_ex);
+
+                double dV = 0.0;
+                n->fo[old_w]--; n->fo[w]++;
+                if(is_real_lut(n,old_w)) dV += eval_pin_fo_delta(ens, &gc, depth_mode,  old_w, n->fo[old_w]+(n->is_po[old_w]?1:0));
+                if(is_real_lut(n,w))     dV += eval_pin_fo_delta(ens, &gc, depth_mode,  w,     n->fo[w]+(n->is_po[w]?1:0));
+                double fv1[NF];
+                extract_node_feat24(n, v, nk, nins, tt_ex, &n->sim[(size_t)v*NW], fo_v, v_obs1, v_mfi, v_fk, v_fsm, v_fH, gc.feat[(size_t)v*NF+28], gc.feat[(size_t)v*NF+29], gc.feat[(size_t)v*NF+30], gc.feat[(size_t)v*NF+33], gc.feat[(size_t)v*NF+26], gc.feat[(size_t)v*NF+27], gc.feat[(size_t)v*NF+46], depth_mode, fv1);
+                dV += eval_node_ens_with_ins(n, ens, &gc, depth_mode,  v, fv1, nk, nins, -1, dummy_ov) - gc.node_v[v];
+                n->fo[old_w]++; n->fo[w]--;
+
+                int acc = (dV < best_dV - 1e-5);
+                if (!acc && sa_T > 1e-5 && !best_type && dV > 1e-5 && dV < 0.5) { if(rng_unif(rng) < exp(-dV/sa_T)) acc=1; }
+                if (acc) { best_dV=dV; best_nk=nk; memcpy(best_nins,nins,sizeof(nins)); best_tt=tt_ex; best_type=1; }
+            }
+        }
+        /* Move 4: Simultaneous 2-to-1 Pin Compression */
+        if (kv >= 3) {
+            for(int p1=0; p1<kv; p1++) for(int p2=p1+1; p2<kv; p2++){
+                int w1=n->ins[v*6+p1], w2=n->ins[v*6+p2];
+                for(int ci=0; ci<nc; ci++){
+                    int w = cands[ci];
+                    if(depth_mode && n->arr[w]+1 > n->arr[v]) continue;
+                    int nins[6], nk=0;
+                    for(int j=0;j<kv;j++) if(j!=p1 && j!=p2) nins[nk++]=n->ins[v*6+j];
+                    nins[nk++] = w;
+                    if(!fast_sim_rebind_ok(n, v, nk, nins)) continue;
+                    if(!depth_mode && is_in_tfi(n, w, v)) continue;
+                    uint64_t tt_ex = 0; if(!verify_rebind_exact(n, v, nk, nins, &tt_ex)) continue;
+                    trim_lut(&nk, nins, &tt_ex);
+
+                    double dV = 0.0;
+                    n->fo[w1]--; n->fo[w2]--; n->fo[w]++;
+                    if(is_real_lut(n,w1)) dV += eval_pin_fo_delta(ens, &gc, depth_mode,  w1, n->fo[w1]+(n->is_po[w1]?1:0));
+                    if(is_real_lut(n,w2)) dV += eval_pin_fo_delta(ens, &gc, depth_mode,  w2, n->fo[w2]+(n->is_po[w2]?1:0));
+                    if(is_real_lut(n,w))  dV += eval_pin_fo_delta(ens, &gc, depth_mode,  w,  n->fo[w]+(n->is_po[w]?1:0));
+                    double fv1[NF];
+                    extract_node_feat24(n, v, nk, nins, tt_ex, &n->sim[(size_t)v*NW], fo_v, v_obs1, v_mfi, v_fk, v_fsm, v_fH, gc.feat[(size_t)v*NF+28], gc.feat[(size_t)v*NF+29], gc.feat[(size_t)v*NF+30], gc.feat[(size_t)v*NF+33], gc.feat[(size_t)v*NF+26], gc.feat[(size_t)v*NF+27], gc.feat[(size_t)v*NF+46], depth_mode, fv1);
+                    dV += eval_node_ens_with_ins(n, ens, &gc, depth_mode,  v, fv1, nk, nins, -1, dummy_ov) - gc.node_v[v];
+                    n->fo[w1]++; n->fo[w2]++; n->fo[w]--;
+
+                    if (dV < best_dV - 1e-5) { best_dV=dV; best_nk=nk; memcpy(best_nins,nins,sizeof(nins)); best_tt=tt_ex; best_type=2; }
+                }
+            }
+        }
+        if (best_type > 0) {
+            for(int j=0;j<n->k[v];j++) n->fo[n->ins[v*6+j]]--;
+            n->k[v]=best_nk; n->tt[v]=best_tt;
+            for(int j=0;j<best_nk;j++){ n->ins[v*6+j]=best_nins[j]; n->fo[best_nins[j]]++; }
+            if (best_type == 1) m3++; else m4++;
+            /* Periodic cache sync (every 250 rewires) eliminates V_ens drift on sibling/obs2 features! */
+            if (((m3 + m4) % 250) == 0) {
+                gnn_cache_free(&gc);
+                cnet_rebuild(n);
+                gnn_cache_build(n, ens, depth_mode, &gc);
+            }
+        }
+    }
+    gnn_cache_free(&gc);
+    *p_m1 += m1; *p_m2 += m2; *p_m3 += m3; *p_m4 += m4; *p_coll += colls;
+    return m1 + m2 + m3 + m4 + colls;
+}
+
+/* ========================================================================= */
+/* MAIN: --train-manifest, --play, --score                                   */
+/* ========================================================================= */
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "Usage:\n"
+                        "  %s --train-manifest <manifest.txt> <gnn_out.bin> [--epochs 60]\n"
+                        "  %s --play  <gnn.bin> <in.blif> <out.blif> [--depth] [--rounds 4] [--sa-temp 0.0] [--seed 1]\n"
+                        "  %s --score <gnn.bin> <blif1> [blif2 ...]\n", argv[0], argv[0], argv[0]);
+        return 1;
+    }
+    uint64_t rng = 0xA1FA6033C115EEDULL;
+
+    if (strcmp(argv[1], "--train-manifest") == 0 && argc >= 4) {
+        const char *man_p = argv[2], *out_bin = argv[3];
+        int epochs = 140;
+        for(int i=4;i<argc;i++) if(strcmp(argv[i],"--epochs")==0 && i+1<argc) epochs = atoi(argv[++i]);
+
+        double t0 = wall_sec();
+        GraphSnap *snaps = (GraphSnap *)calloc(512, sizeof(GraphSnap));
+        int n_snaps = 0;
+        FILE *mf = fopen(man_p, "r");
+        if (!mf) { fprintf(stderr, "Cannot open %s\n", man_p); return 1; }
+        int bid, lb, la; char fpath[512];
+        while (n_snaps < 512 && fscanf(mf, "%d %d %d %511s", &bid, &lb, &la, fpath) == 4) {
+            CNet nb;
+            if (cnet_load_blif(&nb, fpath) == 0) {
+                (void)cnet_rebuild(&nb);
+                int is_dep = (nb.max_lev <= 16 || strstr(fpath, "depth") != NULL || strstr(fpath, "Depth") != NULL) ? 1 : 0;
+                extract_graph_snap(&nb, bid, lb, la, is_dep, &snaps[n_snaps++]);
+                cnet_free(&nb);
+            }
+        }
+        fclose(mf);
+        int n_dep_s = 0; for(int i=0;i<n_snaps;i++) if(snaps[i].is_depth) n_dep_s++;
+        printf("=== ALPHALUT GEN-8: DUAL-HEAD 60-D ATG+ETG+ATTRIBUTION 2-HOP GNN (E=%d, NF=%d, D=%d | Size=%d Depth=%d) ===\n",
+               N_ENS, NF, GD, n_snaps - n_dep_s, n_dep_s);
+        printf("Loaded %d graph snapshots from %s (%.2fs)\n", n_snaps, man_p, wall_sec()-t0);
+
+        typedef struct { int a, b; double wt; } RPair;
+        RPair *pairs = (RPair *)malloc(65536 * sizeof(RPair));
+        int n_pairs = 0;
+        for(int i=0;i<n_snaps;i++) for(int j=i+1;j<n_snaps;j++){
+            if(snaps[i].base_id != snaps[j].base_id || snaps[i].lut_after == snaps[j].lut_after) continue;
+            int a = (snaps[i].lut_after < snaps[j].lut_after) ? i : j;
+            int b = (snaps[i].lut_after < snaps[j].lut_after) ? j : i;
+            if(n_pairs < 65536){
+                pairs[n_pairs].a = a; pairs[n_pairs].b = b;
+                pairs[n_pairs].wt = log(1.0 + (double)(snaps[b].lut_after - snaps[a].lut_after));
+                n_pairs++;
+            }
+        }
+        for(int i=n_pairs-1;i>0;i--){ int j=(int)(rng_next(&rng)%(uint64_t)(i+1)); RPair t=pairs[i]; pairs[i]=pairs[j]; pairs[j]=t; }
+        int n_tr = (n_pairs * 4) / 5;
+        printf("Pairwise outcome ranking pairs: %d total (%d train / %d val)\n", n_pairs, n_tr, n_pairs - n_tr);
+
+        GNNEnsemble ens; memset(&ens, 0, sizeof(ens));
+        ens.magic = GNN_MAGIC; ens.n_ens = N_ENS; ens.nf = NF; ens.gd = GD;
+
+        for (int e = 0; e < N_ENS; e++) {
+            uint64_t erng = 0x51A7F00D12345678ULL ^ ((uint64_t)(e + 1) * 0x9E3779B97F4A7C15ULL);
+            gnn_init(&ens.m[e], &erng);
+            GNNWeights best_w = ens.m[e];
+            double best_score = -1.0;
+            GNNAdam ad; memset(&ad, 0, sizeof(ad));
+            double lr0 = 0.012, wd = 0.012;
+            double Vc[512], ns_sc[512];
+            for (int ep = 0; ep < epochs; ep++) {
+                double lr = lr0 * (0.1 + 0.45 * (1.0 + cos(3.141592653589793 * (double)ep / (double)epochs)));
+                memset(&ad.g, 0, sizeof(ad.g));
+                for(int i=0;i<n_snaps;i++) Vc[i] = gnn_eval_snap(&ens.m[e], &snaps[i]);
+                if (ep >= 20 && (ep % 5 == 0 || ep == epochs - 1)) {
+                    int tr_c=0, va_c=0;
+                    for(int pi=0;pi<n_tr;pi++) if(Vc[pairs[pi].a] < Vc[pairs[pi].b]) tr_c++;
+                    for(int pi=n_tr;pi<n_pairs;pi++) if(Vc[pairs[pi].a] < Vc[pairs[pi].b]) va_c++;
+                    double tr_a = (double)tr_c / (double)(n_tr?n_tr:1);
+                    double va_a = (double)va_c / (double)((n_pairs-n_tr)?(n_pairs-n_tr):1);
+                    double comb = 0.65 * va_a + 0.35 * tr_a;
+                    if (comb > best_score) { best_score = comb; best_w = ens.m[e]; }
+                }
+                memset(ns_sc, 0, (size_t)n_snaps * sizeof(double));
+                double wsum = 0.0;
+                for(int pi=0;pi<n_tr;pi++) wsum += pairs[pi].wt;
+                if(wsum < 1e-9) wsum = 1.0;
+
+                for(int pi=0;pi<n_tr;pi++){
+                    int a = pairs[pi].a, b = pairs[pi].b;
+                    double invN = 100.0 / (0.5 * (double)(snaps[a].n_nodes + snaps[b].n_nodes));
+                    double margin = (Vc[a] - Vc[b]) * invN;
+                    double sig = 1.0 / (1.0 + exp(-margin));
+                    double w = pairs[pi].wt / wsum;
+                    ns_sc[a] += w * sig * invN;
+                    ns_sc[b] -= w * sig * invN;
+                }
+                for(int i=0;i<n_snaps;i++){
+                    double pred = Vc[i] / (double)snaps[i].n_nodes;
+                    double tgt = (double)(snaps[i].lut_after - snaps[i].lut_before) / (double)snaps[i].lut_before;
+                    ns_sc[i] += 0.50 * (pred - tgt) / ((double)snaps[i].n_nodes * (double)n_snaps);
+                }
+                for(int i=0;i<n_snaps;i++) if(fabs(ns_sc[i]) > 1e-12) gnn_accum_snap_grad(&ens.m[e], &snaps[i], ns_sc[i], &ad.g);
+                adamw_step(&ens.m[e], &ad, lr, wd);
+            }
+            ens.m[e] = best_w;
+            for(int i=0;i<n_snaps;i++) Vc[i] = gnn_eval_snap(&ens.m[e], &snaps[i]);
+            int tr_ok=0, va_ok=0;
+            for(int pi=0;pi<n_tr;pi++) if(Vc[pairs[pi].a] < Vc[pairs[pi].b]) tr_ok++;
+            for(int pi=n_tr;pi<n_pairs;pi++) if(Vc[pairs[pi].a] < Vc[pairs[pi].b]) va_ok++;
+            printf("  [GNN Member %d/%d] Train RankAcc=%.1f%% | Val RankAcc=%.1f%%\n",
+                   e+1, N_ENS, 100.0*tr_ok/(n_tr?n_tr:1), 100.0*va_ok/((n_pairs-n_tr)?(n_pairs-n_tr):1));
+            fflush(stdout);
+        }
+
+        /* Evaluate full 3-GNN Ensemble RankAcc! */
+        double Vens[512];
+        for(int i=0;i<n_snaps;i++){
+            double s=0.0; for(int e=0;e<N_ENS;e++) s+=gnn_eval_snap(&ens.m[e], &snaps[i]);
+            Vens[i] = s / (double)N_ENS;
+        }
+        int tr_ok=0, va_ok=0;
+        for(int pi=0;pi<n_tr;pi++) if(Vens[pairs[pi].a] < Vens[pairs[pi].b]) tr_ok++;
+        for(int pi=n_tr;pi<n_pairs;pi++) if(Vens[pairs[pi].a] < Vens[pairs[pi].b]) va_ok++;
+        printf("  >>> [4-GNN ENSEMBLE] Train RankAcc=%.1f%% | Val RankAcc=%.1f%% (%.2fs)\n",
+               100.0*tr_ok/(n_tr?n_tr:1), 100.0*va_ok/((n_pairs-n_tr)?(n_pairs-n_tr):1), wall_sec()-t0);
+
+        for (int h = 0; h < 2; h++) {
+            printf("  Learned 60-D Attribution [%s Head] (+ => bad, - => good):\n    ", h ? "DEPTH" : "SIZE");
+            for(int j=0;j<NF;j++){
+                double s = 0.0;
+                for(int e=0;e<N_ENS;e++){
+                    s += ens.m[e].wskip[h][j];
+                    for(int i=0;i<GD;i++) s += ens.m[e].wout[h][i] * ens.m[e].W0[i][j] * 0.5;
+                }
+                printf("%s:%+.2f ", FNAME[j], s / (double)N_ENS);
+                if ((j+1)%8 == 0 && j+1 < NF) printf("\n    ");
+            }
+            printf("\n");
+        }
+
+        FILE *fo = fopen(out_bin, "wb");
+        if (fo) { fwrite(&ens, sizeof(ens), 1, fo); fclose(fo); printf("Saved Gen-8 60-D Dual-Head GNN Ensemble -> %s\n", out_bin); }
+        free(pairs);
+        return 0;
+    }
+
+    if (strcmp(argv[1], "--score") == 0 && argc >= 4) {
+        GNNEnsemble ens; FILE *fi = fopen(argv[2], "rb");
+        if (!fi || fread(&ens, sizeof(ens), 1, fi) != 1 || ens.magic != GNN_MAGIC) { fprintf(stderr, "Bad Gen-8 GNN model %s\n", argv[2]); return 1; }
+        fclose(fi);
+        for (int i = 3; i < argc; i++) {
+            CNet net; if (cnet_load_blif(&net, argv[i]) != 0) continue;
+            int nl = cnet_rebuild(&net);
+            int is_dep = (strstr(argv[i], "depth") != NULL) ? 1 : 0;
+            GraphSnap s; extract_graph_snap(&net, 0, nl, nl, is_dep, &s);
+            double vals[N_ENS], mean=0.0, var=0.0;
+            for(int e=0;e<ens.n_ens;e++){ vals[e] = gnn_eval_snap(&ens.m[e], &s); mean += vals[e]; }
+            mean /= (double)ens.n_ens;
+            for(int e=0;e<ens.n_ens;e++) var += (vals[e]-mean)*(vals[e]-mean);
+            double sd = sqrt(var / (double)ens.n_ens);
+            printf("[GNN-V7 Score] %-50s | LUT=%5d Lev=%3d | V_ens=%+10.2f +/- %5.2f (v/LUT=%+.4f)\n",
+                   argv[i], nl, net.max_lev, mean, sd, mean / (double)(nl?nl:1));
+            free(s.feats); free(s.fi_off); free(s.fi_list); free(s.fo_off); free(s.fo_list);
+            cnet_free(&net);
+        }
+        return 0;
+    }
+
+    if (strcmp(argv[1], "--play") == 0 && argc >= 5) {
+        GNNEnsemble ens; FILE *fi = fopen(argv[2], "rb");
+        if (!fi || fread(&ens, sizeof(ens), 1, fi) != 1 || ens.magic != GNN_MAGIC) { fprintf(stderr, "Bad Gen-8 GNN model %s\n", argv[2]); return 1; }
+        fclose(fi);
+        const char *in_p = argv[3], *out_p = argv[4];
+        int depth_mode = 0, rounds = 4; double sa_T = 0.0;
+        for(int i=5;i<argc;i++){
+            if(strcmp(argv[i],"--depth")==0) depth_mode=1;
+            else if(strcmp(argv[i],"--mode")==0 && i+1<argc){ if(strcmp(argv[++i],"depth")==0) depth_mode=1; }
+            else if(strcmp(argv[i],"--rounds")==0 && i+1<argc) rounds=atoi(argv[++i]);
+            else if(strcmp(argv[i],"--sa-temp")==0 && i+1<argc) sa_T=atof(argv[++i]);
+            else if(strcmp(argv[i],"--seed")==0 && i+1<argc) rng ^= (uint64_t)atoll(argv[++i]) * 0xBF58476D1CE4E5B9ULL;
+        }
+        double t0 = wall_sec();
+        CNet net; if (cnet_load_blif(&net, in_p) != 0) return 1;
+        int l0 = cnet_rebuild(&net), lev0 = net.max_lev, e0 = 0;
+        for(int i=0;i<net.n_topo;i++) if(is_real_lut(&net,net.topo[i])) e0+=net.k[net.topo[i]];
+        GraphSnap s0; extract_graph_snap(&net, 0, l0, l0, depth_mode, &s0);
+        double V0 = 0.0; for(int e=0;e<ens.n_ens;e++) V0 += gnn_eval_snap(&ens.m[e], &s0); V0 /= (double)ens.n_ens;
+        free(s0.feats); free(s0.fi_off); free(s0.fi_list); free(s0.fo_off); free(s0.fo_list);
+
+        int tm1=0, tm2=0, tm3=0, tm4=0, tcol=0;
+        for(int r=0; r<rounds; r++){
+            double T = (rounds>1) ? sa_T * (1.0 - (double)r/(double)(rounds-1)) : 0.0;
+            int m1=0, m2=0, m3=0, m4=0, cl=0;
+            run_gnn_play_round(&net, &ens, depth_mode, T, &rng, &m1, &m2, &m3, &m4, &cl);
+            cnet_rebuild(&net);
+            tm1+=m1; tm2+=m2; tm3+=m3; tm4+=m4; tcol+=cl;
+            if (m1+m2+m3+m4+cl == 0) break;
+        }
+        int l1 = cnet_rebuild(&net), e1 = 0;
+        for(int i=0;i<net.n_topo;i++) if(is_real_lut(&net,net.topo[i])) e1+=net.k[net.topo[i]];
+        GraphSnap s1; extract_graph_snap(&net, 0, l1, l1, depth_mode, &s1);
+        double V1 = 0.0; for(int e=0;e<ens.n_ens;e++) V1 += gnn_eval_snap(&ens.m[e], &s1); V1 /= (double)ens.n_ens;
+        free(s1.feats); free(s1.fi_off); free(s1.fi_list); free(s1.fo_off); free(s1.fo_list);
+
+        if (depth_mode && net.max_lev > lev0) {
+            fprintf(stderr, "FATAL DEPTH INVARIANT VIOLATION: %d -> %d\n", lev0, net.max_lev);
+            return 2;
+        }
+        cnet_write_blif(&net, out_p);
+        printf("[AlphaLUT-GNNv8 T=%.2f] LUT %d->%d (d=%+d) Edge %d->%d (d=%+d) Lev %d->%d | V %+.1f->%+.1f (dV=%+.1f) | fo1=%d diam=%d sib=%d 2to1=%d coll=%d | %.2fs\n",
+               sa_T, l0, l1, l1-l0, e0, e1, e1-e0, lev0, net.max_lev, V0, V1, V1-V0, tm1, tm2, tm3, tm4, tcol, wall_sec()-t0);
+        cnet_free(&net);
+        return 0;
+    }
+    return 1;
+}
