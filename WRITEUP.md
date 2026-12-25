@@ -13,7 +13,7 @@ We present **Freefall**, a pure-C11 + Python polynomial-time LUT-6 optimization 
 1. **Exact Discrete Collapse Engines (Basin Drain):** A library of 48 pure-C11 exact local and non-local algebraic solvers—spanning non-disjoint star/bi-star/tree MFFC resynthesis, multi-output shared-bridge canonical CSE, 11-leaf bipartite-coloring SDC/ODC Ashenhurst-Curtis decomposition, fanout-peeling lookahead collapse, Arithmetic/Euclidean Tensor Geometry (ATG/ETG) ODC-secant perturbations (`Move 15`), and `{XOR, AND, NOT, MUX}` Equality-Saturation E-Graphs with original-LUT-anchored direct $K=6$ shared-DAG cut extraction.
 2. **Neural Ridge-Walking & Controlled Crystal Fission (Freefall):** A 66-D dual-head (Size/Depth) 4-GNN potential ensemble (`GNN-10.2`) paired with a 98-D 4-head causal targeting policy $P(u, m)$ (`Policy-4H`) that guides neutral algebraic basis rotations, controlled `+1` LUT crystal fission (`Move 8`), `3×3 MAP-Elites` quality-diversity archives, and convex hot-window neural surgery across circuits up to `557,000+` LUT-6s.
 
-Across **19 EPFL 2027 Combinational Contest tracks** (11 Depth, 8 Size), Freefall achieves **`100%` Stock Berkeley ABC formally verified** improvements totaling **`−27,757` LUT-6s below contest baselines** (**`−607` new certified LUT-6s across `14` tracks since `v5.0`**) with **zero depth regressions** (`dLev <= 0` on all 11 Depth tracks), including **`−76` LUTs on `div_depth @ 45L` (`15,054`)**, **`−160` LUTs on `sqrt_depth @ 32L` (`150,570`)**, **`−217` LUTs on `hyp_depth @ 59L` (`282,668`)**, **`−31` LUTs on `sin_depth @ 8L` (`557,527`)**, **`−31` LUTs on `hyp_size` (`21,657`)**, and **`936 LUT / 28L` on `voter_size`** since `v5.0` alone.
+Across **19 EPFL 2027 Combinational Contest tracks** (11 Depth, 8 Size), Freefall achieves **`100%` Stock Berkeley ABC formally verified** improvements totaling **`−27,899` LUT-6s below contest baselines** (**`−749` new certified LUT-6s across `14` tracks since `v5.0`**) with **zero depth regressions** (`dLev <= 0` on all 11 Depth tracks), including **`−76` LUTs on `div_depth @ 45L` (`15,054`)**, **`−160` LUTs on `sqrt_depth @ 32L` (`150,570`)**, **`−359` LUTs on `hyp_depth @ 59L` (`282,526`)**, **`−31` LUTs on `sin_depth @ 8L` (`557,527`)**, **`−31` LUTs on `hyp_size` (`21,657`)**, and **`936 LUT / 28L` on `voter_size`** since `v5.0` alone.
 
 ---
 
@@ -34,7 +34,7 @@ After standard exact rewriting (`mfs2`, `if -K 6`, local 2-to-1 / 3-to-2 MFFC co
 
 ## 2. System Architecture
 
-### 2.1 Exact Discrete Collapse Suite (`src/*.c`, 48 Pure-C11 Binaries)
+### 2.1 Exact Discrete Collapse Suite (`tool/src/*.c`, 48 Pure-C11 Binaries)
 
 | Family | Key Engines | Mathematical Mechanism |
 | :--- | :--- | :--- |
@@ -59,7 +59,7 @@ After standard exact rewriting (`mfs2`, `if -K 6`, local 2-to-1 / 3-to-2 MFFC co
 ### 2.3 Search, Quality-Diversity, and Scaling to `557k` LUTs
 
 - **Controlled `+1` LUT Crystal Fission (`Move 8`):** Deliberately splits a locked `fo==3` crystal into `fo==2 + fo==1` at a temporary `+1` LUT cost, letting downstream exact drains collapse the freed fanout cones for a net `-1` to `-3` LUT win.
-- **Wave 9 Search (`gen10_v6_wave9.py`):** Sawtooth simulated annealing (`T: 0.95 -> 0.00`), calibrated `Exp3.S` multi-armed bandit over 8 complementary engines, **Connected-Component (CC) Cherry-Picking** (salvaging `dLUT < 0` closed CCs from net-uphill rollouts), and a **`3×3 MAP-Elites`** behavioral archive binned by `(fo3_frac, structural_distance)` with CC-Crossover restarts.
+- **Wave 9 Search (`tool/wave_search.py`):** Sawtooth simulated annealing (`T: 0.95 -> 0.00`), calibrated `Exp3.S` multi-armed bandit over 8 complementary engines, **Connected-Component (CC) Cherry-Picking** (salvaging `dLUT < 0` closed CCs from net-uphill rollouts), and a **`3×3 MAP-Elites`** behavioral archive binned by `(fo3_frac, structural_distance)` with CC-Crossover restarts.
 - **Convex Hot-Window Neural Surgery (`hot_window_surgery.py`):** Scales full-intensity neural search + fission + exact drain to `15k–557k`-LUT giants by extracting pairwise-disjoint, MFFC-closed, strictly **convex** sub-DAGs via `bwd`-first convexity closure (guaranteeing acyclicity upon splicing), passing exact global arrival/required bounds (`--bounds`) into the C11 engine, certifying each winning window locally with Stock ABC `cec -n` (`0.1–3s`), and globally verifying spliced diffs with `certify_hyp_fast.py` (AIMD GIA `&cec`) or monolithic `cec -n`.
 
 ---
@@ -79,11 +79,11 @@ After standard exact rewriting (`mfs2`, `if -K 6`, local 2-to-1 / 3-to-2 MFFC co
 ## 4. Reproducibility & Verification
 
 ```bash
-# Build all 48 pure-C11 engines
+# Build all 18 active production pure-C11 engines (48 total including archived generations)
 make clean && make -j4
 
 # Audit all 19 formally certified #1 netlists via Stock Berkeley ABC
-./scripts/audit_milestone.sh
+./tool/verify/audit_records.sh
 ```
 
-Every netlist in `netlists/certified_records/` is independently auditable with Stock Berkeley ABC (`read_blif <f>; &get -m; &ps` and `cec -n` / `&cec`).
+Every netlist in `results/certified_records/` is independently auditable with Stock Berkeley ABC (`read_blif <f>; &get -m; &ps` and `cec -n` / `&cec`).

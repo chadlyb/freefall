@@ -19,20 +19,23 @@ import os, sys, re, time, shutil, random, argparse, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN_DIR = os.path.join(REPO_ROOT, "bin")
+WT_DIR  = os.path.join(REPO_ROOT, "weights")
+sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 
 ABC   = "/Users/agent/oss-cad-suite/bin/yosys-abc"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
-GNN9   = "bin/freefall_gnn_v9"
-GNN9_2 = "bin/freefall_gnn_v9_2"
-GNN10  = "bin/freefall_gnn_v10"
-M_GNN8 = "models/freefall_gnn_v8_iter5.bin"
-M_GNN10= "models/freefall_gnn_v10_iter6.bin"
-M_POL  = "models/freefall_policy_v9_2.bin" if os.path.exists("models/freefall_policy_v9_2.bin") else "models/freefall_policy_v9.bin"
-M_POL4 = "models/freefall_policy_v10_4h.bin"
+GNN9   = os.path.join(BIN_DIR, "freefall_gnn_v10")
+GNN9_2 = os.path.join(BIN_DIR, "freefall_gnn_v10")
+GNN10  = os.path.join(BIN_DIR, "freefall_gnn_v10")
+M_GNN8 = os.path.join(WT_DIR, "freefall_gnn_v10_iter6.bin")
+M_GNN10= os.path.join(WT_DIR, "freefall_gnn_v10_iter6.bin")
+M_POL  = os.path.join(WT_DIR, "freefall_policy_v10.bin") if os.path.exists(os.path.join(WT_DIR, "freefall_policy_v10.bin")) else os.path.join(WT_DIR, "freefall_policy_v10.bin")
+M_POL4 = os.path.join(WT_DIR, "freefall_policy_v10_4h.bin")
 
 DRAIN_STEPS = [
     ("./move33_fanout_peel_collapse_c11", ["--rounds", "8"]),
@@ -492,7 +495,7 @@ def main():
 
     raw_out = os.path.join(work_dir, "global_raw.blif")
     chf.write_blif(raw_out, pis, pos, new_gates)
-    PATCH = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/scripts/patch_preserve_blif.py"
+    PATCH = os.path.join(REPO_ROOT, "tool", "verify", "patch_preserve_blif.py")
     subprocess.run(["python3", PATCH, args.inp, raw_out, args.outp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not os.path.exists(args.outp):
         shutil.copy2(raw_out, args.outp)

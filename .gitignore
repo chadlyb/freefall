@@ -2,3 +2,6 @@ bin/
 *.o
 *.dylib
 .DS_Store
+
+__pycache__/
+*.pyc

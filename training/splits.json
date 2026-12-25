@@ -1,0 +1,22 @@
+{
+  "description": "Strict circuit-grouped train/val splits for zero-leakage GNN-10.2 & Policy-4H training",
+  "gnn_iter6_td": {
+    "gamma": 0.85,
+    "weight_decay": 0.06,
+    "epochs": 120,
+    "total_snapshots": 335,
+    "total_pairs": 977,
+    "train_pairs": 797,
+    "val_pairs": 180,
+    "val_rule": "Circuit-grouped by benchmark ID (bid % 5 == 4 held out strictly unseen)"
+  },
+  "policy_4h_98d": {
+    "feature_dim": 98,
+    "heads": ["Peel/Fission", "Bridge/Diamond", "Ash-fo1", "Rebind"],
+    "total_nodes": 480050,
+    "train_nodes": 389884,
+    "val_nodes": 90166,
+    "val_bids": [4, 9, 24, 29],
+    "notes": "No node from any validation circuit ever appears in training."
+  }
+}

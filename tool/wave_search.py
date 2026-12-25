@@ -12,23 +12,26 @@ import os, sys, re, math, time, glob, shutil, random, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN_DIR = os.path.join(REPO_ROOT, "bin")
+WT_DIR  = os.path.join(REPO_ROOT, "weights")
+sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 
 ABC   = "/Users/agent/oss-cad-suite/bin/yosys-abc"
-PATCH = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/scripts/patch_preserve_blif.py"
+PATCH = os.path.join(REPO_ROOT, "tool", "verify", "patch_preserve_blif.py")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
-GNN10  = "bin/freefall_gnn_v10"
-GNN92  = "bin/freefall_gnn_v9_2"
-GNN7   = "bin/freefall_gnn_v7"
-M_GNN10 = "models/freefall_gnn_v10_iter6.bin"
-M_GNN8  = "models/freefall_gnn_v8_iter5.bin"
-M_GNN7  = "models/freefall_gnn_v7_iter5.bin"
-M_POL4  = "models/freefall_policy_v10_4h.bin"
-M_POL10 = "models/freefall_policy_v10.bin"
-M_POL92 = "models/freefall_policy_v9_2.bin"
+GNN10  = os.path.join(BIN_DIR, \"freefall_gnn_v10\")
+GNN92  = os.path.join(BIN_DIR, \"freefall_gnn_v9_2\")
+GNN7   = os.path.join(BIN_DIR, \"freefall_gnn_v7\")
+M_GNN10 = os.path.join(WT_DIR, \"freefall_gnn_v10_iter6.bin\")
+M_GNN8  = os.path.join(WT_DIR, \"freefall_gnn_v8_iter5.bin\")
+M_GNN7  = os.path.join(WT_DIR, \"freefall_gnn_v7_iter5.bin\")
+M_POL4  = os.path.join(WT_DIR, \"freefall_policy_v10_4h.bin\")
+M_POL10 = os.path.join(WT_DIR, \"freefall_policy_v10.bin\")
+M_POL92 = os.path.join(WT_DIR, \"freefall_policy_v9_2.bin\")
 
 M15    = "./move15_border_secant_c11"
 M17    = "./move17_pencil_multiout_c11"
@@ -503,7 +506,7 @@ def main():
     _, _, _, eng_tag = gnn_cmd_base()
     print(f"=== WAVE 9 (Freefall v6.2 Carbon-Complete): {eng_tag} + Move15 + Move32v3 + Fission + MAP-Elites (W={workers}) ===", flush=True)
 
-    M_DIR = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/netlists/certified_records"
+    M_DIR = os.path.join(REPO_ROOT, "results", "certified_records")
     def gl(pat): return sorted(glob.glob(pat))
     def all_c(name, extra=None):
         res = (gl(f"v6_wave8_5/certified_wins/{name}_*.blif") +

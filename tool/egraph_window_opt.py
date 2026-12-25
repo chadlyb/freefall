@@ -12,7 +12,10 @@ import os, sys, time, random, shutil, argparse, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN_DIR = os.path.join(REPO_ROOT, "bin")
+sys.path.insert(0, os.path.join(REPO_ROOT, "tool"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 import hot_window_surgery as hws
 
@@ -179,7 +182,7 @@ def main():
         new_gates.update(ren_g)
     raw_out = os.path.join(work_dir, "global_raw.blif")
     chf.write_blif(raw_out, pis, pos, new_gates)
-    PATCH = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/scripts/patch_preserve_blif.py"
+    PATCH = os.path.join(REPO_ROOT, "tool", "verify", "patch_preserve_blif.py")
     subprocess.run(["python3", PATCH, args.inp, raw_out, args.outp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not os.path.exists(args.outp): shutil.copy2(raw_out, args.outp)
     st_out = hws.abc_stats(args.outp)

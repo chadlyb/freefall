@@ -23,7 +23,10 @@ import os, sys, re, time, glob, shutil, subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN_DIR = os.path.join(REPO_ROOT, "bin")
+WT_DIR  = os.path.join(REPO_ROOT, "weights")
+sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 
 ABC = "/Users/agent/oss-cad-suite/bin/yosys-abc"
@@ -33,14 +36,14 @@ MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\
 OUT_DIR = "v6_iter6_td"
 SNAP_DIR = os.path.join(OUT_DIR, "snaps")
 MANIFEST_OUT = os.path.join(OUT_DIR, "rollouts_iter6_td.txt")
-GNN10_BIN = "models/freefall_gnn_v10_iter6.bin"
-POL4_BIN  = "models/freefall_policy_v10_4h.bin"
+GNN10_BIN = os.path.join(WT_DIR, \"freefall_gnn_v10_iter6.bin\")
+POL4_BIN  = os.path.join(WT_DIR, \"freefall_policy_v10_4h.bin\")
 V5_MAN    = "v5_iter5_v5harvest/rollouts_iter5_v5harvest.txt"
 
-GNN92  = "bin/freefall_gnn_v9_2"
-GNN10  = "bin/freefall_gnn_v10"
-M_GNN8 = "models/freefall_gnn_v8_iter5.bin"
-M_POL  = "models/freefall_policy_v9_2.bin"
+GNN92  = os.path.join(BIN_DIR, \"freefall_gnn_v9_2\")
+GNN10  = os.path.join(BIN_DIR, \"freefall_gnn_v10\")
+M_GNN8 = os.path.join(WT_DIR, \"freefall_gnn_v8_iter5.bin\")
+M_POL  = os.path.join(WT_DIR, \"freefall_policy_v9_2.bin\")
 
 HARVEST = [
     ("./move33_fanout_peel_collapse_c11", ["--rounds", "6"]),
