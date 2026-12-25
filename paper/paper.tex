@@ -186,6 +186,16 @@ To make the crystal-lock barrier concrete, suppose an internal \texttt{LUT-6} no
   \item \textbf{Path B --- Zero-Overhead ODC-Secant Perturbation (\texttt{Move~15}):} What if a node $u$ has $\mathrm{fo}(u)=2$ (parents $p_1, p_2$) and $k(u)=6$, and we want to eliminate $u$ \emph{without} even paying $+1$ LUT? Inspired by border-rank secants in Arithmetic Tensor Geometry~\cite{openai2026atg}, \texttt{Move~15} tests whether adding a tiny rank-$1$ error mask $E$ (flipping $u \mapsto u' = u \oplus E$) collapses $u'$ onto an \emph{already-existing} wire $w$ in the circuit, while $p_1$ and $p_2$ absorb the discrepancy $E$ via local observability don't-cares (ODC) or by pulling in $1$ free pin from $w$'s neighborhood. When verified bit-exact over the joint support of $\{p_1, p_2\}$, $u$ disappears immediately ($\Delta\text{LUT} = -1$) with zero temporary bloat!
 \end{itemize}
 
+\subsection{Positioning in the Logic-Synthesis Landscape}
+
+Freefall is designed to complement---rather than replace---existing logic-synthesis and FPGA mapping paradigms across four structural axes:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Native \texttt{LUT-6} graph moves vs.\ macro-script tuning:} Most machine-learning and reinforcement-learning logic optimizers operate at the recipe level, searching over sequences of coarse gate-level commands in an underlying synthesizer (whose ceiling is therefore fixed by those built-in operators). Freefall instead executes node-level neutral moves, controlled $+1$-LUT fissions, and exact algebraic collapses directly in native $64$-bit \texttt{LUT-6} truth-table space without unmapping/remapping loss.
+  \item \textbf{Linear $O(N)$ scaling vs.\ superlinear local/global solvers:} SAT-based exact local improvement~\cite{reichl2024eslim,schmitt2018satlut} and global equality-saturation e-graphs~\cite{willsey2021egg,coward2022rover} achieve very high quality on small and medium subcircuits, but face superlinear runtime walls on massive netlists. Freefall keeps all core C11 Harvesters strictly $O(N)$ (sustaining $392\text{k}$–$459\text{k}$ LUTs/s up to $6.66\text{M}$ LUT-6s) and confines heavier neural search and anchored e-graph rewriting inside pairwise-disjoint convex windows.
+  \item \textbf{Turnkey defaults without fragile recipe tuning:} Rather than requiring circuit-specific synthesis scripts or hand-tuned SAT conflict timeouts, Freefall ships with pre-trained $404\text{ KB}$ weights and four self-contained profiles (\texttt{drain}, \texttt{wave}, \texttt{giant}, \texttt{egraph}) that run out of the box.
+  \item \textbf{Drop-in complementary post-optimizer:} Because Freefall consumes and emits standard \texttt{.blif} \texttt{LUT-6} netlists with formal equivalence checking, it stacks directly on top of \emph{any} front-end synthesizer, multi-representation library flow, or SAT-exact optimizer---consistently extracting further verified reductions even after both standard off-the-shelf flows and heavily iterated contest winners (Section~\ref{sec:results}).
+\end{enumerate}
+
 %==============================================================================
 \section{Formal Formulation \& System Architecture}
 \label{sec:formal}
