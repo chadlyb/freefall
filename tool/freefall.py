@@ -3,17 +3,21 @@
 freefall.py — Unified CLI for the Freefall LUT-6 Network Optimizer
 ==================================================================
 Profiles:
-  - drain  : Fast exact discrete basin drain (Move 33, 25v2b, 26v2, 27, 28, 29, 31v2, 15, 32v3, 34)
-  - wave   : Full Wave 9 search (GNN-10.2 + Policy-4H + Move 8 Fission + Move 15 + Move 32 v3 + MAP-Elites)
-  - giant  : Convex Hot-Window Neural Surgery v3 (--bounds + GNN-10.2 + Policy-4H + Move 15) for 15k-557k LUTs
-  - egraph : Anchored {XOR, AND, NOT, MUX} Equality-Saturation E-Graph + Direct K=6 Cut Extraction
-  - merge  : Semantic Choice-Graph Merger (&fraig + CP-SAT Exact Cover; inspired by Kvanta PR #155)
+  - drain     : Fast exact discrete basin drain (Move 33, 25v2b, 26v2, 27, 28, 29, 31v2, 15, 32v3, 34)
+  - wave      : Full Wave 9 search (GNN-10.2 + Policy-4H + Move 8 Fission + Move 15 + Move 32 v3 + MAP-Elites)
+  - giant     : Convex Hot-Window Neural Surgery v3 (--bounds + GNN-10.2 + Policy-4H + Move 15) for 15k-557k LUTs
+  - egraph    : Anchored {XOR, AND, NOT, MUX} Equality-Saturation E-Graph + Direct K=6 Cut Extraction
+  - merge     : Semantic Choice-Graph Merger (&fraig + CP-SAT Exact Cover; inspired by Kvanta PR #155)
+  - cmsa      : Closed-Loop CMSA + [a_min, r_max] Depth-Budget Fusion (Fat-Depth + Slim-Area Hybrid)
+  - lns       : Convex Hot-Window Hierarchical CP-SAT LNS (scales &fraig + CP-SAT to 3.8k-557k LUTs)
+  - aig-merge : AIG Choice-Graph Cross-Variant K=6 Cut Enumeration + Warm-Start CP-SAT Exact Extraction
 
 Examples:
   python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
-  python3 tool/freefall.py --in circuit.blif --out opt.blif --mode depth --profile giant --workers 4 --verify
+  python3 tool/freefall.py --in circuit.blif --out opt.blif --mode depth --profile cmsa --workers 4 --verify
+  python3 tool/freefall.py --in large.blif --out opt.blif --mode size --profile lns --workers 4 --verify
 """
-import os, sys, shutil, re, time, shutil, argparse, subprocess
+import os, sys, shutil, re, time, argparse, subprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN_DIR   = os.path.join(REPO_ROOT, "bin")
@@ -67,15 +71,24 @@ def main():
     ap.add_argument("--in", dest="inp", required=True, help="Input LUT-6 BLIF file")
     ap.add_argument("--out", dest="outp", required=True, help="Output LUT-6 BLIF file")
     ap.add_argument("--mode", choices=["size", "depth"], default="size", help="Optimization objective")
-    ap.add_argument("--profile", choices=["drain", "wave", "giant", "egraph", "merge"], default="drain")
+    ap.add_argument(
+        "--profile",
+        choices=["drain", "wave", "giant", "egraph", "merge", "cmsa", "lns", "aig-merge"],
+        default="drain",
+    )
     ap.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
-    ap.add_argument("--win-size", type=int, default=900, help="Window size for giant/egraph profiles")
-    ap.add_argument("--n-windows", type=int, default=20, help="Number of windows for giant/egraph profiles")
+    ap.add_argument("--win-size", type=int, default=900, help="Window size for giant/egraph/lns profiles")
+    ap.add_argument("--n-windows", type=int, default=20, help="Number of windows for giant/egraph/lns profiles")
+    ap.add_argument("--passes", type=int, default=3, help="ALNS outer passes (lns profile)")
     ap.add_argument("--fission", type=int, default=6, help="Move 8 controlled +1 fission budget (giant profile)")
     ap.add_argument("--cycles", type=int, default=12, help="Search cycles (wave profile)")
-    ap.add_argument("--n-variants", type=int, default=24, help="Diverse variants to generate (merge profile)")
-    ap.add_argument("--extra", nargs="*", default=[], help="Extra equivalent BLIF variants (merge profile)")
-    ap.add_argument("--merge-time", type=int, default=90, help="CP-SAT time budget in seconds (merge profile)")
+    ap.add_argument("--n-variants", type=int, default=24, help="Diverse variants to generate (merge/lns/aig-merge)")
+    ap.add_argument("--iters", type=int, default=3, help="CMSA outer iterations (cmsa profile)")
+    ap.add_argument("--batch", type=int, default=8, help="Variants per CMSA iteration (cmsa profile)")
+    ap.add_argument("--max-age", type=int, default=2, help="Archive aging threshold (cmsa profile)")
+    ap.add_argument("--max-cuts", type=int, default=12, help="Top-P K=6 cuts per AIG class (aig-merge profile)")
+    ap.add_argument("--extra", nargs="*", default=[], help="Extra equivalent BLIF variants (merge/cmsa/aig-merge)")
+    ap.add_argument("--merge-time", type=int, default=90, help="CP-SAT time budget in seconds (merge/cmsa/lns/aig-merge)")
     ap.add_argument("--verify", action="store_true", help="Verify output equivalence with Stock ABC cec -n")
     args = ap.parse_args()
 
@@ -107,6 +120,37 @@ def main():
             "--in", args.inp, "--out", args.outp, "--mode", args.mode,
             "--n-variants", str(args.n_variants), "--time", str(args.merge_time),
             "--workers", str(args.workers),
+        ]
+        if args.extra:
+            cmd += ["--extra"] + list(args.extra)
+        subprocess.run(cmd, check=True)
+    elif args.profile == "cmsa":
+        cmd = [
+            sys.executable, "-u", os.path.join(TOOL_DIR, "cmsa_depth_fusion.py"),
+            "--in", args.inp, "--out", args.outp, "--mode", args.mode,
+            "--iters", str(args.iters), "--batch", str(args.batch),
+            "--max-age", str(args.max_age), "--time", str(args.merge_time),
+            "--workers", str(args.workers),
+        ]
+        if args.extra:
+            cmd += ["--extra"] + list(args.extra)
+        subprocess.run(cmd, check=True)
+    elif args.profile == "lns":
+        wsz = args.win_size if args.win_size <= 800 else 600
+        cmd = [
+            sys.executable, "-u", os.path.join(TOOL_DIR, "window_cpsat_lns.py"),
+            "--in", args.inp, "--out", args.outp, "--mode", args.mode,
+            "--win-size", str(wsz), "--n-windows", str(args.n_windows),
+            "--passes", str(args.passes), "--n-variants", str(args.n_variants),
+            "--time", str(args.merge_time), "--workers", str(args.workers),
+        ]
+        subprocess.run(cmd, check=True)
+    elif args.profile == "aig-merge":
+        cmd = [
+            sys.executable, "-u", os.path.join(TOOL_DIR, "aig_choice_k6_cpsat.py"),
+            "--in", args.inp, "--out", args.outp, "--mode", args.mode,
+            "--n-variants", str(args.n_variants), "--max-cuts", str(args.max_cuts),
+            "--time", str(args.merge_time), "--workers", str(args.workers),
         ]
         if args.extra:
             cmd += ["--extra"] + list(args.extra)

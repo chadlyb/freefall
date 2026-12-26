@@ -1,12 +1,12 @@
-# Freefall — Escaping Local Minima in Large-Scale `LUT-6` Synthesis via Neural-Guided Neutral Moves and Exact Collapse (`v6.0`)
+# Freefall — Escaping Local Minima in Large-Scale `LUT-6` Synthesis via Neural-Guided Neutral Moves, Exact Collapse, and Semantic Choice-Graph Merging (`v6.2`)
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25644807.svg)](https://doi.org/10.5281/zenodo.25644807)
 
-> **19 Formally Certified `#1` EPFL 2027 Contest Records — `−27,899` LUT-6s below baseline (`−749` new certified LUT-6s across `14` tracks since `v5.0`), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
+> **20 Formally Certified `#1` EPFL 2027 Contest Records — `−27,954` LUT-6s below pre-Freefall `2027` open-PR baselines (`−33` LUT-6s and `−1` level tie-break beyond the combined `PR #155 + PR #156` frontier), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
 
 > **Research Preview — Not Vetted for Production Use:** Freefall is an unrefereed research preview. Every netlist in `results/certified_records/` is independently verified via Stock Berkeley ABC (`cec -n` / `&cec`), but users should always formally verify outputs on new circuits.
 
-**Technical Note & Paper:** Read [**`paper/paper.pdf`**](paper/paper.pdf) ([LaTeX source](paper/paper.tex)) — an intuitive-to-formal introduction to Freefall (Harvesters, Moves, Metrics, `GNN-10.2 + Policy-4H`, Convex Hot-Window Surgery, anchored `{XOR, AND, NOT, MUX}` E-Graph extraction, annotated widget catalog with prior-art attribution, and verified results). *(Quick Markdown overview also in [WRITEUP.md](WRITEUP.md).)*
+**Technical Note & Paper (`v6.0.0` Zenodo Release):** Read [**`paper/paper.pdf`**](paper/paper.pdf) ([LaTeX source](paper/paper.tex)) — an intuitive-to-formal introduction to Freefall (Harvesters, Moves, Metrics, `GNN-10.2 + Policy-4H`, Convex Hot-Window Surgery, anchored `{XOR, AND, NOT, MUX}` E-Graph extraction, annotated widget catalog with prior-art attribution, and verified results). *(Quick Markdown overview also in [WRITEUP.md](WRITEUP.md).)*
 
 ---
 
@@ -16,11 +16,12 @@
 freefall/
 ├── paper/              # Technical note & research preview (paper.tex + compiled paper.pdf)
 ├── tool/               # Runtime optimizer: 18 active pure-C11 engines (tool/src/),
-│   │                   #   unified CLI (freefall.py), Wave 9, Hot-Window v3, E-Graph, & verify/
+│   │                   #   unified CLI (freefall.py), Wave 9, Hot-Window v3, E-Graph,
+│   │                   #   v6.1/v6.2 &fraig + CP-SAT choice-graph mergers, & verify/
 ├── weights/            # Checked-in pre-trained weights (404 KB active) + MANIFEST.md
 ├── training/           # TD(gamma=0.85) rollout collector, 4-head causal trainer & splits.json
 ├── tests/              # Fast automated soundness & depth-guard suite (make test) + fixtures/
-├── results/            # 19 formally certified #1 BLIF records, scoreboard.csv & fetch_epfl.sh
+├── results/            # 20 formally certified #1 BLIF records, scoreboard.csv & fetch_epfl.sh
 ├── docs/               # Theory, move audit, and research roadmap
 └── archive/            # Historical v1–v5 engines, legacy weights & audited negative results
 ```
@@ -36,53 +37,57 @@ make clean && make -j4
 # Run the automated Stock ABC cec -n + depth-guard soundness suite on all 18 engines
 make test
 
-# Audit all 19 formally certified #1 contest netlists in results/certified_records/
+# Audit all 20 formally certified #1 contest netlists in results/certified_records/
 make audit
 
-# Run Freefall on any LUT-6 BLIF (profiles: drain | wave | giant | egraph)
+# Run Freefall on any LUT-6 BLIF
+# Profiles: drain | wave | giant | egraph | merge | cmsa | lns | aig-merge
 python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
+python3 tool/freefall.py --in circuit.blif --out opt.blif --mode depth --profile cmsa --workers 4 --verify
+python3 tool/freefall.py --in large.blif --out opt.blif --mode size --profile lns --workers 4 --verify
 python3 tool/freefall.py --in giant.blif --out opt.blif --mode depth --profile giant --workers 4
 ```
 
-*(Optional: `make legacy` builds the 30 historical `v1–v5` engines into `bin/archive/`.)*
+*(Optional: `make legacy` builds the 30 historical `v1–v5` engines into `bin/archive/`. Profiles `merge`, `cmsa`, `lns`, and `aig-merge` require `pip install ortools`.)*
 
 ---
 
-## 3. Formally Certified `#1` Contest Leaderboard (`v6.0`)
+## 3. Formally Certified `#1` Contest Leaderboard (`v6.2`)
 
-Every netlist in `results/certified_records/` matches its exact Stock Berkeley ABC `read_blif <f>; &get -m; &ps` score (verified `19/19` by `make audit`; machine-readable in [results/scoreboard.csv](results/scoreboard.csv)) and is formally proved equivalent to the baseline via Stock ABC `cec -n` or transitive `c4`-first AIMD GIA `&cec`.
+Every netlist in `results/certified_records/` matches its exact Stock Berkeley ABC `read_blif <f>; &get -m; &ps` score (verified `20/20` by `make audit`; machine-readable in [results/scoreboard.csv](results/scoreboard.csv)) and is formally proved equivalent to its baseline via Stock ABC `cec -n` or transitive `c4`-first AIMD GIA `&cec`.
 
-### Depth Tracks (11 `#1` Tracks — All `dLev = 0`)
+### Depth Tracks (12 `#1` Tracks — All `dLev = 0`)
 
-| Track | Levels | Baseline | `v5.0` | **`v6.0` Certified** | `Δ vs v5.0` | `Δ vs Base` | Verified File |
+| Track | Levels | Pre-Freefall Base | `v6.0` (`PR #156`) | **`v6.2` Certified** | `Δ vs v6.0` | `Δ vs Base` | Verified File |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`twentythree_depth`** | 9L | 335,809 | 328,841 | **328,841** | 0 | **−6,968** | `twentythree_depth_328841lut_9lev.blif` |
 | **`twenty_depth`** | 9L | 294,480 | 288,103 | **288,103** | 0 | **−6,377** | `twenty_depth_288103lut_9lev.blif` |
 | **`sixteen_depth`** | 9L | 274,159 | 267,953 | **267,953** | 0 | **−6,206** | `sixteen_depth_267953lut_9lev.blif` |
-| **`sqrt_depth`** | 32L | 153,428 | 150,730 | **150,570** | **−160** | **−2,858** | `sqrt_depth_150570lut_32lev.blif` |
-| **`hyp_depth`** | 59L | 284,461 | 282,885 | **282,526** | **−359** | **−1,935** | `hyp_depth_282526lut_59lev.blif` |
-| **`sin_depth`** | 8L | 557,972 | 557,558 | **557,527** | **−31** | **−445** | `sin_depth_557527lut_8lev.blif` |
-| **`div_depth`** | 45L | 15,909 | 15,130 | **15,054** | **−76** | **−855** | `div_depth_15054lut_45lev.blif` |
-| **`log2_depth`** | 16L | 10,724 | 10,607 | **10,604** | **−3** | **−120** | `log2_depth_10604lut_16lev.blif` |
-| **`multiplier_depth`** | 9L | 4,688 | 4,653 | **4,652** | **−1** | **−36** | `multiplier_depth_4652lut_9lev.blif` |
-| **`square_depth`** | 8L | 2,924 | 2,909 | **2,908** | **−1** | **−16** | `square_depth_2908lut_8lev.blif` |
-| **`mem_ctrl_depth`** | 5L | 1,603 | 1,602 | **1,602** | 0 | **−1** | `mem_ctrl_depth_1602lut_5lev.blif` |
-| **Depth Subtotal (11)** | — | — | — | — | **−631** | **−25,817** | — |
+| **`sqrt_depth`** | 32L | 153,428 | 150,570 | **150,570** | 0 | **−2,858** | `sqrt_depth_150570lut_32lev.blif` |
+| **`hyp_depth`** | 59L | 284,461 | 282,526 | **282,526** | 0 | **−1,935** | `hyp_depth_282526lut_59lev.blif` |
+| **`sin_depth`** | 8L | 557,972 | 557,527 | **557,527** | 0 | **−445** | `sin_depth_557527lut_8lev.blif` |
+| **`div_depth`** | 45L | 15,909 | 15,054 | **15,054** | 0 | **−855** | `div_depth_15054lut_45lev.blif` |
+| **`log2_depth`** | 16L | 10,724 | 10,604 | **10,604** | 0 | **−120** | `log2_depth_10604lut_16lev.blif` |
+| **`multiplier_depth`** | 9L | 4,688 | 4,652 | **4,650** | **−2** | **−38** | `multiplier_depth_4650lut_9lev.blif` |
+| **`square_depth`** | 8L | 2,924 | 2,908 | **2,905** | **−3** | **−19** | `square_depth_2905lut_8lev.blif` |
+| **`mem_ctrl_depth`** | 5L | 1,603 (`#155`: 1,594) | 1,602 | **1,591** | **−11 (`−3` vs `#155`)** | **−12** | `mem_ctrl_depth_1591lut_5lev.blif` |
+| **`max_depth`** | 5L | 942 (`PR #155`) | — | **934** | **−8 (vs `#155`)** | **−8** | `max_depth_934lut_5lev.blif` |
+| **Depth Subtotal (12)** | — | — | — | — | **−16 (`−16` vs `#155/#156`)** | **−25,841** | — |
 
 ### Size Tracks (8 `#1` Tracks — All `Stock ABC cec -n` / `&cec PASS`)
 
-| Track | Baseline | `v5.0` | **`v6.0` Certified** | `Δ vs v5.0` | `Δ vs Base` | Verified File |
+| Track | Pre-Freefall Base | `v6.0` (`PR #156`) | **`v6.2` Certified** | `Δ vs v6.0` | `Δ vs Base` | Verified File |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`sixteen_size`** | 10,589 | 9,958 / 189L | **9,930 / 197L** | **−28** | **−659** | `sixteen_size_9930lut_197lev.blif` |
-| **`twenty_size`** | 10,248 | 9,646 / 180L | **9,624 / 175L** | **−22 (−5L)** | **−624** | `twenty_size_9624lut_175lev.blif` |
-| **`twentythree_size`** | 10,232 | 9,666 / 156L | **9,639 / 169L** | **−27** | **−593** | `twentythree_size_9639lut_169lev.blif` |
-| **`voter_size`** | 980 / 10L | 941 / 29L | **936 / 28L** | **−5 (−1L)** | **−44** | `voter_size_936lut_28lev.blif` |
-| **`multiplier_size`** | 3,055 | 3,024 / 123L | **3,021 / 124L** | **−3** | **−34** | `multiplier_size_3021lut_124lev.blif` |
-| **`square_size`** | 1,790 | 1,757 / 104L | **1,755 / 103L** | **−2 (−1L)** | **−35** | `square_size_1755lut_103lev.blif` |
-| **`mem_ctrl_size`** | 1,545 / 19L | 1,545 / 18L | **1,545 / 18L** | 0 | **−1L tiebreak** | `mem_ctrl_size_1545lut_18lev.blif` |
-| **`hyp_size`** | 21,750 | 21,688 / 8,257L | **21,657 / 8,259L** | **−31** | **−93** | `hyp_size_21657lut_8259lev.blif` |
-| **Size Subtotal (8)** | — | — | — | **−118** | **−2,082** | — |
-| **GRAND TOTAL (19 `#1`s)** | — | — | — | **−749** | **−27,899** | **14 tracks beaten since `v5.0`!** |
+| **`sixteen_size`** | 10,589 | 9,930 / 197L | **9,925 / 199L** | **−5** | **−664** | `sixteen_size_9925lut_199lev.blif` |
+| **`twenty_size`** | 10,248 | 9,624 / 175L | **9,623 / 175L** | **−1** | **−625** | `twenty_size_9623lut_175lev.blif` |
+| **`twentythree_size`** | 10,232 | 9,639 / 169L | **9,638 / 169L** | **−1** | **−594** | `twentythree_size_9638lut_169lev.blif` |
+| **`voter_size`** | 980 / 10L | 936 / 28L | **936 / 27L** | **−1L tiebreak** | **−44** | `voter_size_936lut_27lev.blif` |
+| **`multiplier_size`** | 3,055 | 3,021 / 124L | **3,014 / 124L** | **−7** | **−41** | `multiplier_size_3014lut_124lev.blif` |
+| **`square_size`** | 1,790 | 1,755 / 103L | **1,753 / 114L** | **−2** | **−37** | `square_size_1753lut_114lev.blif` |
+| **`mem_ctrl_size`** | 1,545 (`#155`: 1,531) | 1,545 / 18L | **1,530 / 22L** | **−15 (`−1` vs `#155`)** | **−15** | `mem_ctrl_size_1530lut_22lev.blif` |
+| **`hyp_size`** | 21,750 | 21,657 / 8,259L | **21,657 / 8,259L** | 0 | **−93** | `hyp_size_21657lut_8259lev.blif` |
+| **Size Subtotal (8)** | — | — | — | **−31 (`−17` vs `#155/#156`)** | **−2,113** | — |
+| **GRAND TOTAL (20 `#1`s)** | — | — | — | **−33 (`−1L`) vs `#155/#156`** | **−27,954** | **11 tracks improved in `v6.1`/`v6.2`!** |
 
 ---
 
@@ -93,9 +98,20 @@ Every netlist in `results/certified_records/` matches its exact Stock Berkeley A
 - **Controlled Online Random-vs-Neural Ablation (`8/8` `eSLIM` `2026` Size Champions, `100% cec -n PASS`):** Under the identical `300s` budget and identical plateau-escape operators (Anchored E-Graph, neutral Moves, `Move 8` Fission), untrained random GNN targeting cuts `−45` LUTs (`−29` beyond Drain, `−166L`, `1,321s`), whereas trained **`GNN-10.2 + Policy-4H`** cuts **`−78` LUTs (`−62` beyond Drain = `2.14×` pure neural lift, `−231L`, `1,191s`)**—matching or beating random on `8/8` circuits in both LUT count and logic depth while running `9.8%` faster.
 - **Single Apple M5 Max Core $O(N)$ Scaling Through `6.66M` LUT-6s:** On the raw `>10M`-gate EPFL MtM `if -K 6` netlists (`sixteen` `4.48M`, `twenty` `5.93M`, `twentythree` `6.66M` LUTs / `34.2M` edges), fast C11 Harvesters (`Move 33`, `Move 26 v2`, `Move 32 v3`) sustain constant **`283k–459k LUTs/s`** on a single Apple M5 Max core (`−118,085` LUTs in `4.75 min` on `4.48M`-LUT `sixteen`).
 
-## 5. Highlights in `v6.0` & `v6.1` (Development)
+---
 
-- **Semantic Choice-Graph Merger (`tool/fraig_merger.py`, `--profile merge`, `v6.1`):** Incorporates the multi-variant `&fraig` + CP-SAT exact-cover netlist merging insight introduced by **Alexandra Perebikovsky & Michiel Kosters (Kvanta, EPFL 2027 `PR #155`)**, integrated natively with Freefall's diverse variant generators (`Drain`, `Anchored E-Graph`, `GNN-10.2 + Policy-4H + Move 8` Fission, `Move 32 v3 --rotate`, `Move 33 --neutral`), bottom-up structural-hash deduplication, chunked parallel Stock `ABC` `&fraig` equivalence proving, and zero-inverter polarity-absorbing OR-Tools CP-SAT exact-cover extraction (`pip install ortools`).
+## 5. Highlights in `v6.0` – `v6.2`
+
+### Choice-Graph & CP-SAT Merging Suite (`v6.1` / `v6.2`)
+
+Building directly on the multi-variant `&fraig` + CP-SAT exact-cover netlist merging insight introduced by **Alexandra Perebikovsky & Michiel Kosters (Kvanta, EPFL 2027 `PR #155`)**, Freefall `v6.1`–`v6.2` integrates four complementary choice-graph engines natively with Freefall's neural and algebraic variant generators:
+
+- **Semantic Choice-Graph Merger (`tool/fraig_merger.py`, `--profile merge`, `v6.1`):** Bottom-up structural-hash deduplication, chunked parallel Stock `ABC` `&fraig` equivalence proving, and zero-inverter polarity-absorbing OR-Tools CP-SAT exact-cover extraction (`mem_ctrl_size −1`, `multiplier_size −7`, `square_depth −3`, `multiplier_depth −2`, `square_size −2`).
+- **Closed-Loop CMSA + `[a_min, r_max]` Depth-Budget Fusion (`tool/cmsa_depth_fusion.py`, `--profile cmsa`, `v6.2`):** Persistent semantic choice archive with choice aging and generator credit assignment, exact bidirectional `[a_min, r_max]` timing domain collapse (pruning infeasible implementations and skipping redundant level constraints), and Fat-Depth + Slim-Area hybrid variant pools (`max_depth 942 → 934 / 5L`, `mem_ctrl_depth 1,594 → 1,591 / 5L`).
+- **Convex Hot-Window Hierarchical CP-SAT LNS (`tool/window_cpsat_lns.py`, `--profile lns`, `v6.2`):** `bwd`-first convex MFFC-closed window extraction with ALNS operator weights and exact per-PI arrival / per-PO required timing bounds, scaling `&fraig` + CP-SAT merging cleanly to `3.8k–15k+` LUT netlists (`sixteen_size −5`, `twenty_size −1`, `twentythree_size −1`).
+- **AIG Choice-Graph Cross-Variant $K=6$ Cut CP-SAT (`tool/aig_choice_k6_cpsat.py`, `--profile aig-merge`, `v6.2`):** Auto-compiled C11 AIG choice-graph + cross-variant $K=6$ cut enumeration with Seed #0 warm-start CP-SAT exact extraction, synthesizing brand-new hybrid LUT-6s spanning multiple variants (`voter_size 936/28L → 936/27L`).
+
+### Core Freefall `v6.0` Engines
 
 - **Neural Potential `GNN-10.2` & 98-D 4-Head Causal Policy `Policy-4H` (`tool/src/freefall_gnn_v10.c`, `weights/`):** 66-D MFFC/Peel/Core features (`foArrSp = −0.20` `#1` learned weight), `Wout_max` fanout max-pooling, exact 1-hop `z_pre` incremental cache, `--bounds` global timing sidecar, and 98-D 4-head causal policy hitting **`46.0%` Top-10% (`4.60×` lift) / `77.4%` Top-20% recall** on `90,166` strictly unseen validation nodes.
 - **Multi-Fanout ODC Error-Compensating Resubstitution (`tool/src/move15_border_secant_c11.c`, inspired by ATG border-rank secant cancellation):** Monolithically `cec -n` proved sound; delivered **`−70` certified LUT-6s on `sqrt_depth @ 32L`** (`150,640 → 150,570`).
