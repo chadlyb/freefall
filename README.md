@@ -1,5 +1,7 @@
 # Freefall — Escaping Local Minima in Large-Scale `LUT-6` Synthesis via Neural-Guided Neutral Moves and Exact Collapse (`v6.0`)
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25644807.svg)](https://doi.org/10.5281/zenodo.25644807)
+
 > **19 Formally Certified `#1` EPFL 2027 Contest Records — `−27,899` LUT-6s below baseline (`−749` new certified LUT-6s across `14` tracks since `v5.0`), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
 
 > **Research Preview — Not Vetted for Production Use:** Freefall is an unrefereed research preview. Every netlist in `results/certified_records/` is independently verified via Stock Berkeley ABC (`cec -n` / `&cec`), but users should always formally verify outputs on new circuits.
@@ -105,5 +107,6 @@ See [WRITEUP.md](WRITEUP.md), [weights/MANIFEST.md](weights/MANIFEST.md), [train
 ## 6. Citation & License
 
 - **License:** MIT License (see [LICENSE](LICENSE)).
+- **Zenodo DOI:** [`10.5281/zenodo.25644807`](https://doi.org/10.5281/zenodo.25644807)
 - **Citation:** See [CITATION.cff](CITATION.cff) and [.zenodo.json](.zenodo.json).
 - **Portability Note:** All scripts auto-detect `yosys-abc` or `abc` on `$PATH` (override via `ABC_BIN=/path/to/yosys-abc`), and `Makefile` auto-selects `-mcpu=native` (ARM64) or `-march=native` (x86_64).

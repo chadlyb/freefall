@@ -8,8 +8,10 @@ authors:
     email: chadbarb@gmail.com
     affiliation: Independent Researcher
 version: "6.0.0"
+doi: "10.5281/zenodo.25644807"
 date-released: "2026-12-25"
 license: MIT
+url: "https://doi.org/10.5281/zenodo.25644807"
 repository-code: "https://github.com/chadlyb/freefall"
 keywords:
   - logic synthesis
