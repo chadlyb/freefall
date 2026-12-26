@@ -7,6 +7,7 @@ Profiles:
   - wave   : Full Wave 9 search (GNN-10.2 + Policy-4H + Move 8 Fission + Move 15 + Move 32 v3 + MAP-Elites)
   - giant  : Convex Hot-Window Neural Surgery v3 (--bounds + GNN-10.2 + Policy-4H + Move 15) for 15k-557k LUTs
   - egraph : Anchored {XOR, AND, NOT, MUX} Equality-Saturation E-Graph + Direct K=6 Cut Extraction
+  - merge  : Semantic Choice-Graph Merger (&fraig + CP-SAT Exact Cover; inspired by Kvanta PR #155)
 
 Examples:
   python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
@@ -66,12 +67,15 @@ def main():
     ap.add_argument("--in", dest="inp", required=True, help="Input LUT-6 BLIF file")
     ap.add_argument("--out", dest="outp", required=True, help="Output LUT-6 BLIF file")
     ap.add_argument("--mode", choices=["size", "depth"], default="size", help="Optimization objective")
-    ap.add_argument("--profile", choices=["drain", "wave", "giant", "egraph"], default="drain")
+    ap.add_argument("--profile", choices=["drain", "wave", "giant", "egraph", "merge"], default="drain")
     ap.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
     ap.add_argument("--win-size", type=int, default=900, help="Window size for giant/egraph profiles")
     ap.add_argument("--n-windows", type=int, default=20, help="Number of windows for giant/egraph profiles")
     ap.add_argument("--fission", type=int, default=6, help="Move 8 controlled +1 fission budget (giant profile)")
     ap.add_argument("--cycles", type=int, default=12, help="Search cycles (wave profile)")
+    ap.add_argument("--n-variants", type=int, default=24, help="Diverse variants to generate (merge profile)")
+    ap.add_argument("--extra", nargs="*", default=[], help="Extra equivalent BLIF variants (merge profile)")
+    ap.add_argument("--merge-time", type=int, default=90, help="CP-SAT time budget in seconds (merge profile)")
     ap.add_argument("--verify", action="store_true", help="Verify output equivalence with Stock ABC cec -n")
     args = ap.parse_args()
 
@@ -97,6 +101,16 @@ def main():
             "--win-size", str(wsz), "--n-windows", str(args.n_windows),
             "--workers", str(args.workers),
         ], check=True)
+    elif args.profile == "merge":
+        cmd = [
+            sys.executable, "-u", os.path.join(TOOL_DIR, "fraig_merger.py"),
+            "--in", args.inp, "--out", args.outp, "--mode", args.mode,
+            "--n-variants", str(args.n_variants), "--time", str(args.merge_time),
+            "--workers", str(args.workers),
+        ]
+        if args.extra:
+            cmd += ["--extra"] + list(args.extra)
+        subprocess.run(cmd, check=True)
     elif args.profile == "wave":
         sys.path.insert(0, TOOL_DIR)
         import wave_search as ws
