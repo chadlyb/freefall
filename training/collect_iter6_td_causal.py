@@ -19,7 +19,7 @@ collect_iter6_td_causal.py — Carbon Pillar 1.1 & 1.2 Full Self-Play Data Pipel
      - `models/freefall_gnn_v10_iter6.bin` (66-D + m_out_max + TD(gamma) + post_edge + zero-leak Val)
      - `models/freefall_policy_v10_4h.bin` (98-D [feat, h1_mean] -> 32 -> 4 role-conditioned heads!)
 """
-import os, sys, re, time, glob, shutil, subprocess
+import os, sys, shutil, re, time, glob, shutil, subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -29,7 +29,7 @@ WT_DIR  = os.path.join(REPO_ROOT, "weights")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 
-ABC = "/Users/agent/oss-cad-suite/bin/yosys-abc"
+ABC = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
@@ -46,13 +46,13 @@ M_GNN8 = os.path.join(WT_DIR, "freefall_gnn_v8_iter5.bin")
 M_POL  = os.path.join(WT_DIR, "freefall_policy_v9_2.bin")
 
 HARVEST = [
-    ("./move33_fanout_peel_collapse_c11", ["--rounds", "6"]),
-    ("./move25_v2b_nd_mffc_c11",          ["--rounds", "8"]),
-    ("./move26_v2_joint_mffc_c11",        ["--rounds", "8"]),
-    ("./move27_free_catalyst_mffc_c11",   ["--rounds", "6"]),
-    ("./move28_joint_freecat_c11",        ["--rounds", "6"]),
-    ("./move32_v3_core_brot_c11",         ["--rounds", "4"]),
-    ("./move34_triple_index_joint_c11",   ["--rounds", "3"]),
+    (os.path.join(BIN_DIR, "move33_fanout_peel_collapse_c11"), ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move25_v2b_nd_mffc_c11"),          ["--rounds", "8"]),
+    (os.path.join(BIN_DIR, "move26_v2_joint_mffc_c11"),        ["--rounds", "8"]),
+    (os.path.join(BIN_DIR, "move27_free_catalyst_mffc_c11"),   ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move28_joint_freecat_c11"),        ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move32_v3_core_brot_c11"),         ["--rounds", "4"]),
+    (os.path.join(BIN_DIR, "move34_triple_index_joint_c11"),   ["--rounds", "3"]),
 ]
 
 def abc_stats(path):
@@ -167,8 +167,8 @@ def rollout_circuit(spec):
             sd = 60000 + bid * 997 + wave * 131 + t * 19
             fis = 5 if (temp >= 0.40 and (wave == 1 or t == 0)) else 0
             try:
-                if t % 3 == 2 and os.path.exists("./move32_v3_core_brot_c11"):
-                    subprocess.run(["./move32_v3_core_brot_c11", "--in", cur_t, "--out", mid_t, "--mode", mode,
+                if t % 3 == 2 and os.path.exists(os.path.join(BIN_DIR, "move32_v3_core_brot_c11")):
+                    subprocess.run([os.path.join(BIN_DIR, "move32_v3_core_brot_c11"), "--in", cur_t, "--out", mid_t, "--mode", mode,
                                     "--rounds", "3", "--rotate", "--max-de", "2", "--prob", "0.35", "--seed", str(sd)],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
                 else:
@@ -220,9 +220,9 @@ def rollout_circuit(spec):
 def main():
     t0 = time.time()
     os.makedirs(SNAP_DIR, exist_ok=True)
-    M = "/Users/agent/atg_lab/poly_lut_lab/milestone_v1/netlists/certified_records"
-    B_S = "/Users/agent/atg_lab/poly_lut_lab/prod_contest/baselines/size"
-    B_D = "/Users/agent/atg_lab/poly_lut_lab/prod_contest/baselines/depth"
+    M = os.path.join(REPO_ROOT, "results", "certified_records")
+    B_S = os.path.join(os.environ.get("EPFL_BASELINES_DIR", os.path.join(REPO_ROOT, "results", "benchmarks", "epfl_baselines", "best_results")), "size")
+    B_D = os.path.join(os.environ.get("EPFL_BASELINES_DIR", os.path.join(REPO_ROOT, "results", "benchmarks", "epfl_baselines", "best_results")), "depth")
     W = "v6_wave8_5/certified_wins"
 
     def first_ok(paths):

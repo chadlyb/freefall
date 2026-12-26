@@ -8,7 +8,7 @@ Enumeration Shared-DAG Extractor (`./egraph_lut6_c11`), polishes with exact C11 
 verifies EVERY candidate locally via Stock ABC `cec -n` (~0.05s) + global timing bounds,
 and splices all certified wins!
 """
-import os, sys, time, random, shutil, argparse, subprocess
+import os, sys, shutil, time, random, shutil, argparse, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -19,15 +19,15 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 import hot_window_surgery as hws
 
-EG_BIN = "./egraph_lut6_c11"
+EG_BIN = os.path.join(BIN_DIR, "egraph_lut6_c11")
 
 DRAIN = [
-    ("./move33_fanout_peel_collapse_c11", ["--rounds", "6"]),
-    ("./move25_v2b_nd_mffc_c11",          ["--rounds", "8"]),
-    ("./move26_v2_joint_mffc_c11",        ["--rounds", "8"]),
-    ("./move27_free_catalyst_mffc_c11",   ["--rounds", "6"]),
-    ("./move32_v3_core_brot_c11",         ["--rounds", "4"]),
-    ("./move15_border_secant_c11",        ["--rounds", "4"]),
+    (os.path.join(BIN_DIR, "move33_fanout_peel_collapse_c11"), ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move25_v2b_nd_mffc_c11"),          ["--rounds", "8"]),
+    (os.path.join(BIN_DIR, "move26_v2_joint_mffc_c11"),        ["--rounds", "8"]),
+    (os.path.join(BIN_DIR, "move27_free_catalyst_mffc_c11"),   ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move32_v3_core_brot_c11"),         ["--rounds", "4"]),
+    (os.path.join(BIN_DIR, "move15_border_secant_c11"),        ["--rounds", "4"]),
 ]
 
 def run_drain(inp, outp, mode):
@@ -158,7 +158,7 @@ def main():
     topo, topo_pos, fouts, fo_all, arr, req, _ = hws.build_graph_info(pis, pos, gates)
     wins = extract_small_convex_windows(topo, topo_pos, gates, po_set, fouts, fo_all, arr,
                                         target_sz=args.win_size, n_win=args.n_windows, seed=args.seed)
-    print(f"=== T2.3b E-GRAPH LUT-6 SURGERY: {args.inp} ({args.mode}, {st_init[0]}/{st_init[2]}L, {len(wins)} windows, W={args.workers}) ===", flush=True)
+    print(f"=== Anchored E-GRAPH LUT-6 SURGERY: {args.inp} ({args.mode}, {st_init[0]}/{st_init[2]}L, {len(wins)} windows, W={args.workers}) ===", flush=True)
 
     splices = []
     with ThreadPoolExecutor(max_workers=args.workers) as ex:

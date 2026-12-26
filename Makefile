@@ -1,6 +1,8 @@
-CC      = clang
-CFLAGS  = -O3 -mcpu=native -pthread
-LDFLAGS = -lm
+CC      ?= cc
+UNAME_M := $(shell uname -m)
+ARCH_FLAGS := $(if $(filter arm64 aarch64,$(UNAME_M)),-mcpu=native,-march=native)
+CFLAGS  ?= -O3 $(ARCH_FLAGS) -pthread
+LDFLAGS ?= -lm
 
 PROD_BINS = \
 	bin/freefall_gnn_v10 \

@@ -15,7 +15,9 @@ import os, re, time, shutil, subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-ABC = "/Users/agent/oss-cad-suite/bin/yosys-abc"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN_DIR = os.path.join(REPO_ROOT, "bin")
+ABC = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
@@ -32,12 +34,12 @@ def v5_harvest_lut(path, is_depth, tag):
     cur = path
     tmps = []
     cmds = [
-        ("./move25_v2b_nd_mffc_c11", ["--rounds", "12"]),
-        ("./move26_v2_joint_mffc_c11", ["--rounds", "15"]),
-        ("./move27_free_catalyst_mffc_c11", ["--rounds", "12"]),
-        ("./move28_joint_freecat_c11", ["--rounds", "10"]),
-        ("./move30_exact_2hop_sdc_odc_c11", ["--rounds", "10"]),
-        ("./move20_v3_catalyst_c11", ["--rounds", "3"]),
+        (os.path.join(BIN_DIR, "move25_v2b_nd_mffc_c11"), ["--rounds", "12"]),
+        (os.path.join(BIN_DIR, "move26_v2_joint_mffc_c11"), ["--rounds", "15"]),
+        (os.path.join(BIN_DIR, "move27_free_catalyst_mffc_c11"), ["--rounds", "12"]),
+        (os.path.join(BIN_DIR, "move28_joint_freecat_c11"), ["--rounds", "10"]),
+        (os.path.join(BIN_DIR, "move30_exact_2hop_sdc_odc_c11"), ["--rounds", "10"]),
+        (os.path.join(BIN_DIR, "move20_v3_catalyst_c11"), ["--rounds", "3"]),
     ]
     for i, (b, ex) in enumerate(cmds):
         nxt = os.path.join(OUTDIR, f"tmp_{tag}_{i}.blif")

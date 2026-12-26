@@ -8,7 +8,7 @@ gen10_v6_wave9.py — Freefall v6.2 WAVE 9 (Carbon-Complete + Cross-Domain):
   - CC Cherry-Picker + 3x3 MAP-Elites QD Archive & CC-Crossover!
   - Clean Sound Drain (buggy legacy M30 removed; strictly subsumed by M31V2)!
 """
-import os, sys, re, math, time, glob, shutil, random, subprocess
+import os, sys, shutil, re, math, time, glob, shutil, random, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -18,7 +18,7 @@ WT_DIR  = os.path.join(REPO_ROOT, "weights")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 
-ABC   = "/Users/agent/oss-cad-suite/bin/yosys-abc"
+ABC   = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 PATCH = os.path.join(REPO_ROOT, "tool", "verify", "patch_preserve_blif.py")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
@@ -33,20 +33,20 @@ M_POL4  = os.path.join(WT_DIR, "freefall_policy_v10_4h.bin")
 M_POL10 = os.path.join(WT_DIR, "freefall_policy_v10.bin")
 M_POL92 = os.path.join(WT_DIR, "freefall_policy_v9_2.bin")
 
-M15    = "./move15_border_secant_c11"
-M17    = "./move17_pencil_multiout_c11"
-M20V3  = "./move20_v3_catalyst_c11"
-M25V2B = "./move25_v2b_nd_mffc_c11"
-M25V4  = "./move25_v4_bistar_c11"
-M26V2  = "./move26_v2_joint_mffc_c11"
-M27    = "./move27_free_catalyst_mffc_c11"
-M28    = "./move28_joint_freecat_c11"
-M29    = "./move29_wide12_tree_mffc_c11"
-M31V2  = "./move31_v2_sdc_odc_c11"
-M32V3  = "./move32_v3_core_brot_c11"
-M33    = "./move33_fanout_peel_collapse_c11"
-M34    = "./move34_triple_index_joint_c11"
-LBV7   = "./level_breaker_v7_c11"
+M15    = os.path.join(BIN_DIR, "move15_border_secant_c11")
+M17    = os.path.join(BIN_DIR, "move17_pencil_multiout_c11")
+M20V3  = os.path.join(BIN_DIR, "move20_v3_catalyst_c11")
+M25V2B = os.path.join(BIN_DIR, "move25_v2b_nd_mffc_c11")
+M25V4  = os.path.join(BIN_DIR, "move25_v4_bistar_c11")
+M26V2  = os.path.join(BIN_DIR, "move26_v2_joint_mffc_c11")
+M27    = os.path.join(BIN_DIR, "move27_free_catalyst_mffc_c11")
+M28    = os.path.join(BIN_DIR, "move28_joint_freecat_c11")
+M29    = os.path.join(BIN_DIR, "move29_wide12_tree_mffc_c11")
+M31V2  = os.path.join(BIN_DIR, "move31_v2_sdc_odc_c11")
+M32V3  = os.path.join(BIN_DIR, "move32_v3_core_brot_c11")
+M33    = os.path.join(BIN_DIR, "move33_fanout_peel_collapse_c11")
+M34    = os.path.join(BIN_DIR, "move34_triple_index_joint_c11")
+LBV7   = os.path.join(BIN_DIR, "level_breaker_v7_c11")
 
 def gnn_cmd_base():
     if os.path.exists(GNN10) and os.path.exists(M_GNN10):

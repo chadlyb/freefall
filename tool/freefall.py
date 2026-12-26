@@ -6,19 +6,19 @@ Profiles:
   - drain  : Fast exact discrete basin drain (Move 33, 25v2b, 26v2, 27, 28, 29, 31v2, 15, 32v3, 34)
   - wave   : Full Wave 9 search (GNN-10.2 + Policy-4H + Move 8 Fission + Move 15 + Move 32 v3 + MAP-Elites)
   - giant  : Convex Hot-Window Neural Surgery v3 (--bounds + GNN-10.2 + Policy-4H + Move 15) for 15k-557k LUTs
-  - egraph : T2.3b {XOR, AND, NOT, MUX} Equality-Saturation E-Graph + Direct K=6 Cut Extraction
+  - egraph : Anchored {XOR, AND, NOT, MUX} Equality-Saturation E-Graph + Direct K=6 Cut Extraction
 
 Examples:
   python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
   python3 tool/freefall.py --in circuit.blif --out opt.blif --mode depth --profile giant --workers 4 --verify
 """
-import os, sys, re, time, shutil, argparse, subprocess
+import os, sys, shutil, re, time, shutil, argparse, subprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN_DIR   = os.path.join(REPO_ROOT, "bin")
 TOOL_DIR  = os.path.join(REPO_ROOT, "tool")
 VERIFY_DIR= os.path.join(TOOL_DIR, "verify")
-ABC       = os.environ.get("ABC_BIN", "/Users/agent/oss-cad-suite/bin/yosys-abc")
+ABC       = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")

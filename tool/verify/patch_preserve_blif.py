@@ -5,8 +5,6 @@ and fanin orders from base.blif for every functionally unchanged LUT!
 Result: ABC strash collapses 99.9%+ of a 300k-LUT miter instantly, turning 2400s cec -n timeouts into seconds!
 """
 import os, sys, time
-sys.path.insert(0, "/Users/agent/atg_lab/poly_lut_lab/src")
-from lab_core import Net
 
 BASE6 = [
     0xAAAAAAAAAAAAAAAA, 0xCCCCCCCCCCCCCCCC, 0xF0F0F0F0F0F0F0F0,

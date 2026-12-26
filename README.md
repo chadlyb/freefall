@@ -99,3 +99,11 @@ Every netlist in `results/certified_records/` matches its exact Stock Berkeley A
 - **Search, QD & Giant Surgery (`tool/wave_search.py`, `tool/hot_window_surgery.py`):** `Move 8` controlled `+1` LUT crystal fission, `Move 32 v3` core-projected bridges, CC Cherry-Picker, `3×3 MAP-Elites` + CC-Crossover, and `bwd`-first Convex Hot-Window Surgery v3 (`3.4×` faster on `557k` `sin_depth`).
 
 See [WRITEUP.md](WRITEUP.md), [weights/MANIFEST.md](weights/MANIFEST.md), [training/README.md](training/README.md), [docs/freefall_move_audit_v5.md](docs/freefall_move_audit_v5.md), and [docs/freefall_v6_roadmap_todo.md](docs/freefall_v6_roadmap_todo.md) for full details.
+
+---
+
+## 6. Citation & License
+
+- **License:** MIT License (see [LICENSE](LICENSE)).
+- **Citation:** See [CITATION.cff](CITATION.cff) and [.zenodo.json](.zenodo.json).
+- **Portability Note:** All scripts auto-detect `yosys-abc` or `abc` on `$PATH` (override via `ABC_BIN=/path/to/yosys-abc`), and `Makefile` auto-selects `-mcpu=native` (ARM64) or `-march=native` (x86_64).

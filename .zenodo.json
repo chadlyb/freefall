@@ -1,0 +1,37 @@
+{
+  "title": "Freefall: Escaping Local Minima in Large-Scale LUT-6 Synthesis via Neural-Guided Neutral Moves and Exact Collapse",
+  "upload_type": "publication",
+  "publication_type": "technicalnote",
+  "publication_date": "2026-12-25",
+  "version": "6.0.0",
+  "creators": [
+    {
+      "name": "Barb, Chad",
+      "affiliation": "Independent Researcher"
+    }
+  ],
+  "description": "Open technical note, research preview, and reproducible MIT-licensed artifact release presenting Freefall (v6.0), a polynomial-time (O(N)) system for optimizing large 6-input Lookup Table (LUT-6) combinational logic networks from 10^3 to over 6.66M gates. Freefall escapes jammed crystalline plateaus by factoring optimization into three widget classes: (1) Harvesters \u2014 18 pure-C11 exact 64-bit algebraic collapse engines (including multi-fanout ODC error-compensating resubstitution Move 15, zero-burn non-disjoint star MFFC Move 25 v2b, core-projected multi-output bridges Move 32 v3, bipartite-coloring SDC+ODC Move 31 v2, and original-LUT-6-anchored {XOR, AND, NOT, MUX} equality-saturation e-graphs); (2) Moves \u2014 neutral algebraic basis rotations (delta-LUT = 0) and controlled +1-LUT crystal fission (Move 8); and (3) Metrics & Neural Guidance \u2014 a 66-D continuous node spectrum feeding a 4-member dual-head GNN potential ensemble (GNN-10.2) and a 98-D 4-head causal targeting policy (Policy-4H, 46.0% Top-10% recall on 90,166 strictly unseen validation nodes), scaled to 666k-LUT giants via backward-first Convex Hot-Window Surgery. Across 19 current EPFL 2027 contest tracks (11 Depth with zero depth regressions, 8 Size), Freefall delivers -27,899 certified LUT-6s (100% Stock Berkeley ABC verified). Under a 5-minute anytime budget on official 2026 EPFL winning models, Freefall strictly improves 14/14 verified circuits (4.9x Harvesters alone on SAT-exact eSLIM Size champions; -8.12% on multiplier_depth_2026; -6.59% on log2_depth_2026; -4,597 LUTs at 10L on 666,529-LUT sin_depth_2026), and a controlled online random-vs-neural ablation across all 8 eSLIM Size champions confirms a 2.14x pure neural lift beyond Drain (-62 vs -29 LUTs, 8/8 wins/ties on LUTs and depth, 9.8% faster). Beyond off-the-shelf flows, Freefall cuts -21.4% beyond default Yosys 0.72 and -19.9% beyond aggressive Stock ABC 1.01 (18/18 cec -n PASS), while sustaining 283k-459k LUTs/s per Harvester engine up to 6.66M LUT-6s on a single Apple M5 Max core. Includes full C11/Python source, 404 KB pre-trained weights, zero-leakage training scripts, 144-check soundness suite, all 19 certified BLIF netlists, and the compiled 23-page technical note (paper/paper.pdf).",
+  "access_right": "open",
+  "license": "MIT",
+  "keywords": [
+    "logic synthesis",
+    "FPGA technology mapping",
+    "LUT-6 optimization",
+    "graph neural networks",
+    "equality saturation",
+    "e-graphs",
+    "Boolean resubstitution",
+    "observability don't-cares",
+    "combinatorial optimization",
+    "EPFL benchmarks"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.25558609",
+      "relation": "references",
+      "scheme": "doi",
+      "resource_type": "publication-technicalnote"
+    }
+  ],
+  "notes": "Research preview (unrefereed technical note) \u2014 not vetted for production silicon or safety-critical flows. Conceived, directed, and curated by Chad Barb; the bulk of the C11/Python engine implementations, ablation sweeps, neural training pipelines, formal equivalence runs, and manuscript drafting were performed by Gemini / Antigravity (Google DeepMind) under the author's interactive direction and review. Every reported benchmark count is audited with Stock Berkeley ABC."
+}

@@ -6,10 +6,11 @@ Fast LUT-Reducing Connected-Component GIA &cec Certifier (for giant hyp_depth / 
    (Skips hundreds of neutral dLUT=0 rewrites -> 10x faster certification!)
 3. Pre-builds ref.aig ONCE per commit, runs Stock ABC GIA &cec with adaptive batch halving.
 """
+import shutil
 import sys, os, re, time, subprocess
 from collections import defaultdict, deque
 
-ABC = "/Users/agent/oss-cad-suite/bin/yosys-abc"
+ABC = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 

@@ -10,13 +10,13 @@ Runs EVERY active production C11 binary in `bin/` across all test fixtures in
   4. End-to-end model loading for `freefall_gnn_v10` + `freefall_gnn_v10_iter6.bin`
      + `--policy4 freefall_policy_v10_4h.bin` + `--fission 2`!
 """
-import os, sys, re, glob, time, tempfile, subprocess
+import os, sys, shutil, re, glob, time, tempfile, subprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN_DIR   = os.path.join(REPO_ROOT, "bin")
 WT_DIR    = os.path.join(REPO_ROOT, "weights")
 FIX_DIR   = os.path.join(REPO_ROOT, "tests", "fixtures")
-ABC       = os.environ.get("ABC_BIN", "/Users/agent/oss-cad-suite/bin/yosys-abc")
+ABC       = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")

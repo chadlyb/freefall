@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use Freefall, its pre-trained weights, or certified LUT-6 netlists, please cite this technical note."
+title: "Freefall: Escaping Local Minima in Large-Scale LUT-6 Synthesis via Neural-Guided Neutral Moves and Exact Collapse"
+type: software
+authors:
+  - family-names: Barb
+    given-names: Chad
+    email: chadbarb@gmail.com
+    affiliation: Independent Researcher
+version: "6.0.0"
+date-released: "2026-12-25"
+license: MIT
+repository-code: "https://github.com/chadlyb/freefall"
+keywords:
+  - logic synthesis
+  - FPGA technology mapping
+  - LUT-6 optimization
+  - graph neural networks
+  - equality saturation
+  - Boolean resubstitution
+  - EPFL benchmarks
+abstract: >-
+  Open technical note, research preview, and reproducible MIT-licensed artifact
+  release presenting Freefall (v6.0), a polynomial-time system for optimizing
+  large 6-input Lookup Table (LUT-6) combinational logic networks from 10^3 to
+  over 6.66M gates via exact 64-bit algebraic Harvesters, neutral basis
+  rotations and controlled +1-LUT crystal fission, anchored {XOR, AND, NOT, MUX}
+  equality-saturation e-graphs, a 66-D dual-head GNN potential ensemble
+  (GNN-10.2) with a 98-D 4-head causal targeting policy (Policy-4H), and
+  backward-first Convex Hot-Window Surgery. Delivers -27,899 certified LUT-6s
+  across 19 current EPFL 2027 contest tracks with zero depth regressions on all
+  11 Depth tracks, strictly improves 14/14 verified official 2026 EPFL winning
+  models under a 5-minute budget (with a 2.14x pure neural beyond-Drain lift
+  verified in a controlled 8-circuit online random-vs-neural ablation), cuts
+  -21.4% beyond default Yosys 0.72 and -19.9% beyond aggressive Stock Berkeley
+  ABC 1.01, and sustains 283k-459k LUTs/s per core Harvester up to 6.66M LUT-6s
+  on a single Apple M5 Max core.

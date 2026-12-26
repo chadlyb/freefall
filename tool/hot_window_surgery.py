@@ -15,7 +15,7 @@ Implements Carbon Pillar 5 / Exp #6:
   5. Certifies EVERY winning window locally via Stock ABC `cec -n W.blif W_opt.blif` (~0.05-2.0s!),
      then splices all certified winning windows into giant.blif and verifies global stats!
 """
-import os, sys, re, time, shutil, random, argparse, subprocess
+import os, sys, shutil, re, time, shutil, random, argparse, subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -25,7 +25,7 @@ WT_DIR  = os.path.join(REPO_ROOT, "weights")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tool", "verify"))
 import certify_hyp_fast as chf
 
-ABC   = "/Users/agent/oss-cad-suite/bin/yosys-abc"
+ABC   = os.environ.get("ABC_BIN") or shutil.which("yosys-abc") or shutil.which("abc") or "/Users/agent/oss-cad-suite/bin/yosys-abc"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
@@ -38,19 +38,19 @@ M_POL  = os.path.join(WT_DIR, "freefall_policy_v10.bin") if os.path.exists(os.pa
 M_POL4 = os.path.join(WT_DIR, "freefall_policy_v10_4h.bin")
 
 DRAIN_STEPS = [
-    ("./move33_fanout_peel_collapse_c11", ["--rounds", "8"]),
-    ("./move25_v2b_nd_mffc_c11",          ["--rounds", "10"]),
-    ("./move26_v2_joint_mffc_c11",        ["--rounds", "12"]),
-    ("./move27_free_catalyst_mffc_c11",   ["--rounds", "10"]),
-    ("./move28_joint_freecat_c11",        ["--rounds", "10"]),
-    ("./move29_wide12_tree_mffc_c11",     ["--rounds", "10"]),
-    ("./move31_v2_sdc_odc_c11",           ["--rounds", "10", "--max-c1", "11", "--max-c2", "9"]),
-    ("./move15_border_secant_c11",        ["--rounds", "6"]),
-    ("./move32_v3_core_brot_c11",         ["--rounds", "6"]),
-    ("./move34_triple_index_joint_c11",   ["--rounds", "4"]),
-    ("./move25_v4_bistar_c11",            ["--rounds", "6"]),
-    ("./move33_fanout_peel_collapse_c11", ["--rounds", "6"]),
-    ("./move25_v2b_nd_mffc_c11",          ["--rounds", "8"]),
+    (os.path.join(BIN_DIR, "move33_fanout_peel_collapse_c11"), ["--rounds", "8"]),
+    (os.path.join(BIN_DIR, "move25_v2b_nd_mffc_c11"),          ["--rounds", "10"]),
+    (os.path.join(BIN_DIR, "move26_v2_joint_mffc_c11"),        ["--rounds", "12"]),
+    (os.path.join(BIN_DIR, "move27_free_catalyst_mffc_c11"),   ["--rounds", "10"]),
+    (os.path.join(BIN_DIR, "move28_joint_freecat_c11"),        ["--rounds", "10"]),
+    (os.path.join(BIN_DIR, "move29_wide12_tree_mffc_c11"),     ["--rounds", "10"]),
+    (os.path.join(BIN_DIR, "move31_v2_sdc_odc_c11"),           ["--rounds", "10", "--max-c1", "11", "--max-c2", "9"]),
+    (os.path.join(BIN_DIR, "move15_border_secant_c11"),        ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move32_v3_core_brot_c11"),         ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move34_triple_index_joint_c11"),   ["--rounds", "4"]),
+    (os.path.join(BIN_DIR, "move25_v4_bistar_c11"),            ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move33_fanout_peel_collapse_c11"), ["--rounds", "6"]),
+    (os.path.join(BIN_DIR, "move25_v2b_nd_mffc_c11"),          ["--rounds", "8"]),
 ]
 
 def abc_stats(path):
