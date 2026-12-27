@@ -11,6 +11,11 @@ Profiles:
   - cmsa      : Closed-Loop CMSA + [a_min, r_max] Depth-Budget Fusion (Fat-Depth + Slim-Area Hybrid)
   - lns       : Convex Hot-Window Hierarchical CP-SAT LNS (scales &fraig + CP-SAT to 3.8k-557k LUTs)
   - aig-merge : AIG Choice-Graph Cross-Variant K=6 Cut Enumeration + Warm-Start CP-SAT Exact Extraction
+  - stack     : Cross-Stacking C11 Driver (Unified Move 35/36 + ABC + Move 31-34 + E-Graph + GNN + CMSA)
+  - algebraic : Algebraic C11/C++ Stack (NPN/Unate Radix-3 + ZH Phase-Cancel + XAG Map + stack)
+  - full      : Zero-Regression Dual-Arm C11 Stack (stack + algebraic + Move 37)
+  - move37    : Standalone Native C11 Move 37 (Catalyzed XAG-CFDC + Joint Algebraic Divisor)
+  - zh-phase  : Native C11/C++ Spectral Window Scorer + Boolean ZH / Z/8Z Phase-Gadget Cancellation
 
 Examples:
   python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
@@ -29,6 +34,7 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 MAP_RE  = re.compile(r"Mapping \(K=6\)\s*:\s*lut\s*=\s*(\d+)\s+edge\s*=\s*(\d+)\s+lev\s*=\s*(\d+)")
 
 DRAIN_CASCADE = [
+    ("move35_36_unified_c11",           ["--rounds", "20"]),
     ("move33_fanout_peel_collapse_c11", ["--rounds", "8"]),
     ("move25_v2b_nd_mffc_c11",          ["--rounds", "10"]),
     ("move26_v2_joint_mffc_c11",        ["--rounds", "12"]),
@@ -73,7 +79,7 @@ def main():
     ap.add_argument("--mode", choices=["size", "depth"], default="size", help="Optimization objective")
     ap.add_argument(
         "--profile",
-        choices=["drain", "wave", "giant", "egraph", "merge", "cmsa", "lns", "aig-merge"],
+        choices=["drain", "wave", "giant", "egraph", "merge", "cmsa", "lns", "aig-merge", "stack", "algebraic", "full", "move37", "zh-phase"],
         default="drain",
     )
     ap.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
@@ -89,6 +95,8 @@ def main():
     ap.add_argument("--max-cuts", type=int, default=12, help="Top-P K=6 cuts per AIG class (aig-merge profile)")
     ap.add_argument("--extra", nargs="*", default=[], help="Extra equivalent BLIF variants (merge/cmsa/aig-merge)")
     ap.add_argument("--merge-time", type=int, default=90, help="CP-SAT time budget in seconds (merge/cmsa/lns/aig-merge)")
+    ap.add_argument("--no-cmsa", action="store_true", help="Skip CMSA choice fusion stage (stack/algebraic/full)")
+    ap.add_argument("--json-out", default=None, help="Optional JSON telemetry output path (stack/algebraic/full/move37)")
     ap.add_argument("--verify", action="store_true", help="Verify output equivalence with Stock ABC cec -n")
     args = ap.parse_args()
 
@@ -155,6 +163,77 @@ def main():
         if args.extra:
             cmd += ["--extra"] + list(args.extra)
         subprocess.run(cmd, check=True)
+    elif args.profile in ("stack", "algebraic", "full"):
+        cmd = [
+            sys.executable, "-u", os.path.join(TOOL_DIR, "stack_driver.py"),
+            "--in", args.inp, "--out", args.outp, "--mode", args.mode,
+            "--rounds", str(max(1, args.passes)), "--threads", str(args.workers),
+        ]
+        if args.profile == "algebraic":
+            cmd.append("--algebraic")
+        elif args.profile == "full":
+            cmd.append("--full")
+        if args.no_cmsa:
+            cmd.append("--no-cmsa")
+        if args.json_out:
+            cmd += ["--json-out", args.json_out]
+        if args.extra:
+            cmd += ["--extra"] + list(args.extra)
+        if args.verify:
+            cmd.append("--verify")
+        subprocess.run(cmd, check=True)
+    elif args.profile == "move37":
+        m37_bin = os.path.join(BIN_DIR, "move37_catalyzed_xag_c11")
+        if not os.path.exists(m37_bin):
+            raise FileNotFoundError(f"Missing binary {m37_bin}. Run `make` from repo root first.")
+        cmd = [
+            m37_bin, "--in", args.inp, "--out", args.outp,
+            "--mode", args.mode, "--max-passes", str(max(1, args.passes)),
+        ]
+        if args.json_out:
+            cmd += ["--json-stats", args.json_out]
+        subprocess.run(cmd, check=True)
+    elif args.profile == "zh-phase":
+        hm_bin = os.path.join(BIN_DIR, "tension_heatmap_c11")
+        zh_bin = os.path.join(BIN_DIR, "zh_phase_cancel_c11")
+        if not os.path.exists(zh_bin):
+            raise FileNotFoundError(f"Missing binary {zh_bin}. Run `make` from repo root first.")
+        import tempfile
+        cur = args.inp
+        n_rnds = max(1, min(args.passes, 4))
+        t_lim = str(max(1, min(args.workers, 4)))
+        with tempfile.TemporaryDirectory(prefix="freefall_zh_") as td:
+            for r_i in range(n_rnds):
+                hm_tsv = os.path.join(td, f"hm_{r_i}.tsv")
+                nxt = os.path.join(td, f"zh_{r_i}.blif")
+                use_hm = False
+                if os.path.exists(hm_bin):
+                    rh = subprocess.run(
+                        [hm_bin, "--in", cur, "--min-m", "3", "--max-m", "6",
+                         "--max-i", "10", "--max-o", "2", "--top-k", "300",
+                         "--threads", t_lim, "--seed", str(202601 + r_i * 17), "--out", hm_tsv],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                    use_hm = (rh.returncode == 0 and os.path.exists(hm_tsv))
+                zcmd = [zh_bin, "--in", cur, "--out", nxt, "--mode", args.mode, "--threads", t_lim]
+                if use_hm:
+                    zcmd += ["--heatmap", hm_tsv]
+                subprocess.run(zcmd, check=True)
+                st_cur = abc_stats(cur)
+                st_nxt = abc_stats(nxt)
+                if st_cur and st_nxt:
+                    better = (
+                        (st_nxt[2] < st_cur[2] or (st_nxt[2] == st_cur[2] and st_nxt[0] < st_cur[0]))
+                        if args.mode == "depth"
+                        else (st_nxt[0] < st_cur[0] or (st_nxt[0] == st_cur[0] and st_nxt[2] < st_cur[2]))
+                    )
+                    if better:
+                        cur = nxt
+                    else:
+                        break
+                else:
+                    cur = nxt
+            shutil.copy2(cur, args.outp)
     elif args.profile == "wave":
         sys.path.insert(0, TOOL_DIR)
         import wave_search as ws
