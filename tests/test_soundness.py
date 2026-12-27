@@ -37,6 +37,10 @@ STANDARD_MOVES = [
     ("move34_triple_index_joint_c11",   ["--rounds", "2"]),
     ("level_breaker_v7_c11",            ["--rounds", "2"]),
     ("etg_cat0_c11",                    ["--rounds", "2"]),
+    ("move35_36_unified_c11",           ["--rounds", "4"]),
+    ("move37_catalyzed_xag_c11",        ["--max-passes", "4"]),
+    ("xag_lut6_mapper_c11",             []),
+    ("zh_phase_cancel_c11",             ["--threads", "2"]),
 ]
 
 def abc_stats(path):
@@ -134,6 +138,24 @@ def main():
                 else:
                     failed += 1
                     print(f"  [FAIL] {'freefall_gnn_v7':34s} ({mode:5s}): {msg}", flush=True)
+
+            # 4. NPN/Unate decompiler & spectral/cut-entropy window scorer checks
+            npn = os.path.join(BIN_DIR, "npn_unate_decompiler_c11")
+            out_npn = os.path.join(td, f"{fx_name}_npn.blif")
+            ok, msg = check_one("npn_decompiler/depth", [npn, "--in", fx, "--rewrite", "--mode", "depth", "--out", out_npn], fx, out_npn, "depth", st0)
+            if ok: passed += 1
+            else:
+                failed += 1
+                print(f"  [FAIL] npn_unate_decompiler_c11: {msg}", flush=True)
+
+            hm = os.path.join(BIN_DIR, "tension_heatmap_c11")
+            out_hm = os.path.join(td, f"{fx_name}_hm.tsv")
+            r_hm = subprocess.run([hm, "--in", fx, "--top-k", "20", "--threads", "2", "--out", out_hm], capture_output=True, text=True, timeout=30)
+            if r_hm.returncode == 0 and os.path.exists(out_hm):
+                passed += 1
+            else:
+                failed += 1
+                print(f"  [FAIL] tension_heatmap_c11: rc={r_hm.returncode}", flush=True)
 
             print(f"  -> All checks complete on {fx_name} (cumulative PASS={passed}, FAIL={failed})", flush=True)
 
