@@ -1,8 +1,8 @@
-# Freefall — Escaping Local Minima in Large-Scale `LUT-6` Synthesis via Neural-Guided Neutral Moves, Exact Collapse, and Semantic Choice-Graph Merging (`v6.2`)
+# Freefall — Escaping Local Minima in Large-Scale `LUT-6` Synthesis via Neural-Guided Neutral Moves, Exact Collapse, and Semantic Choice-Graph Merging
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25644807.svg)](https://doi.org/10.5281/zenodo.25644807)
 
-> **20 Formally Certified `#1` EPFL 2027 Contest Records — `−27,954` LUT-6s below pre-Freefall `2027` open-PR baselines (`−33` LUT-6s and `−1` level tie-break beyond the combined `PR #155 + PR #156` frontier), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
+> **20 Formally Certified `#1` EPFL 2027 Contest Records — `−27,962` LUT-6s below pre-Freefall `2027` open-PR baselines (`PR #159` adds `−8` LUT-6s and `−14` levels beyond `PR #157/#158`, reclaiming `mem_ctrl` Size `#1 OVERALL` at `1,530/19L`), `100%` Stock Berkeley ABC `cec -n` / GIA `&cec` Verified, Zero Depth Regressions!**
 
 > **Research Preview — Not Vetted for Production Use:** Freefall is an unrefereed research preview. Every netlist in `results/certified_records/` is independently verified via Stock Berkeley ABC (`cec -n` / `&cec`), but users should always formally verify outputs on new circuits.
 
@@ -15,9 +15,9 @@
 ```text
 freefall/
 ├── paper/              # Technical note & research preview (paper.tex + compiled paper.pdf)
-├── tool/               # Runtime optimizer: 18 active pure-C11 engines (tool/src/),
-│   │                   #   unified CLI (freefall.py), Wave 9, Hot-Window v3, E-Graph,
-│   │                   #   v6.1/v6.2 &fraig + CP-SAT choice-graph mergers, & verify/
+├── tool/               # Runtime optimizer: 24 active native C11/C++20 engines (tool/src/),
+│   │                   #   unified CLI (freefall.py), cross-stacking driver (stack_driver.py),
+│   │                   #   Wave 9, Hot-Window v3, E-Graph, &fraig + CP-SAT mergers, & verify/
 ├── weights/            # Checked-in pre-trained weights (404 KB active) + MANIFEST.md
 ├── training/           # TD(gamma=0.85) rollout collector, 4-head causal trainer & splits.json
 ├── tests/              # Fast automated soundness & depth-guard suite (make test) + fixtures/
@@ -31,28 +31,50 @@ freefall/
 ## 2. Quick Start, Testing & Verification
 
 ```bash
-# Build all 18 active production pure-C11 engines into bin/
+# Build all 24 active native C11/C++20 engines into bin/ (requires cc and C++20 c++)
 make clean && make -j4
 
-# Run the automated Stock ABC cec -n + depth-guard soundness suite on all 18 engines
+# Run fast built-in engine self-tests (Move 37, XAG mapper, ZH phase-cancel, NPN/Radix-3)
+make selftest
+
+# Run the automated Stock ABC cec -n + depth-guard soundness suite (184 checks across all engines)
 make test
 
 # Audit all 20 formally certified #1 contest netlists in results/certified_records/
 make audit
 
 # Run Freefall on any LUT-6 BLIF
-# Profiles: drain | wave | giant | egraph | merge | cmsa | lns | aig-merge
+python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile full --workers 4 --verify
 python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
+python3 tool/freefall.py --in circuit.blif --out opt.blif --mode depth --profile algebraic --workers 4 --verify
 python3 tool/freefall.py --in circuit.blif --out opt.blif --mode depth --profile cmsa --workers 4 --verify
-python3 tool/freefall.py --in large.blif --out opt.blif --mode size --profile lns --workers 4 --verify
-python3 tool/freefall.py --in giant.blif --out opt.blif --mode depth --profile giant --workers 4
+python3 tool/freefall.py --in large.blif   --out opt.blif --mode size --profile lns --workers 4 --verify
+python3 tool/freefall.py --in giant.blif   --out opt.blif --mode depth --profile giant --workers 4
 ```
 
-*(Optional: `make legacy` builds the 30 historical `v1–v5` engines into `bin/archive/`. Profiles `merge`, `cmsa`, `lns`, and `aig-merge` require `pip install ortools`.)*
+### CLI Profiles (`tool/freefall.py --profile <name>`)
+
+| Profile | Best For | What It Runs | Extra Deps |
+| :--- | :--- | :--- | :---: |
+| **`full`** | Default best-effort LUT-6 optimization (small–medium circuits, `<= 12k` LUTs) | Zero-regression dual-arm stack running both `stack` and `algebraic` in parallel, followed by post-M35 `move37` polish + Stock ABC `cec -n` best-of gating | `ortools` *(optional; pass `--no-cmsa` to skip)* |
+| **`stack`** | Fast cross-stacking optimization without algebraic frontend | Alternates unified `Move 35/36` with Stock ABC (`mfs2`/`lutpack`), Moves 31–34, LUT-6 E-Graph, `GNN v10`, and closed-loop CMSA choice fusion | `ortools` *(optional with `--no-cmsa`)* |
+| **`algebraic`** | XOR-heavy, arithmetic, and carry-chain circuits | Adds the native C11/C++20 algebraic frontend (`npn_unate_decompiler_c11` Radix-3 swap, `tension_heatmap_c11` + `zh_phase_cancel_c11`, and `xag_lut6_mapper_c11`) ahead of `stack` | `ortools` *(optional with `--no-cmsa`)* |
+| **`drain`** | Ultra-fast deterministic `O(N)` cleanup pass (any circuit size) | Fixed-point cascade of pure-C11 exact harvesters (`move35_36_unified_c11`, `move33`, `move25..34`, `etg_cat0`, `level_breaker_v7`) | None |
+| **`move37`** | Standalone post-`drain` local-minima escape (`<= 12k` LUTs) | Convex-window catalyzed XAG-CFDC + joint Ashenhurst-Curtis algebraic divisor rewriter (`move37_catalyzed_xag_c11`) with exhaustive `2^I` verification | None |
+| **`zh-phase`** | Standalone spectral & phase-gadget cleanup | `tension_heatmap_c11` convex-window scoring paired with `zh_phase_cancel_c11` Boolean ZH / Z/8Z don't-care phase-gadget cancellation | None |
+| **`wave`** | Plateau-breaking neural + evolutionary search (`<= 5k` LUTs) | Wave 9 search (`GNN-10.2 + Policy-4H`, `Move 8` fission, `Move 15`, `Move 32 v3`, `3x3 MAP-Elites` + CC-crossover) | None |
+| **`egraph`** | Local algebraic/Boolean rewriting on small/medium cones | Anchored `{XOR, AND, NOT, MUX}` equality-saturation E-Graph window optimizer (`egraph_lut6_c11`) | None |
+| **`merge`** | Combining 2+ equivalent BLIF variants into one smaller netlist | Semantic `&fraig` equivalence-class choice-graph merger with exact OR-Tools CP-SAT cover extraction (`--extra v1.blif v2.blif`) | `ortools` |
+| **`cmsa`** | Depth-constrained and size fusion via adaptive choice archive | Closed-loop Construct-Merge-Solve-Adapt (`cmsa_depth_fusion.py`) with exact `[a_min, r_max]` timing domain collapse and choice aging | `ortools` |
+| **`lns`** | Medium-to-large circuits (`3.8k–15k+` LUTs) | Convex hot-window hierarchical `&fraig` + CP-SAT Large Neighborhood Search (`window_cpsat_lns.py`) | `ortools` |
+| **`aig-merge`** | Synthesizing hybrid LUT-6 cuts across multiple equivalent variants | AIG choice-graph cross-variant `K=6` cut enumeration + warm-start CP-SAT extraction (`aig_choice_k6_cpsat.py`) | `ortools` |
+| **`giant`** | Very large netlists (`50k–6M+` LUTs) | Backward-first convex hot-window surgery (`hot_window_surgery.py`) scaling linearly to multi-million-LUT circuits | None |
+
+*(Optional: `make legacy` builds the 30 historical `v1–v5` engines into `bin/archive/`. Profiles requiring `ortools` need `pip install ortools`; `--profile stack`, `algebraic`, and `full` run cleanly without `ortools` when `--no-cmsa` is passed.)*
 
 ---
 
-## 3. Formally Certified `#1` Contest Leaderboard (`v6.2`)
+## 3. Formally Certified `#1` Contest Leaderboard (`PR #156` / `PR #157` / `PR #159`)
 
 Every netlist in `results/certified_records/` matches its exact Stock Berkeley ABC `read_blif <f>; &get -m; &ps` score (verified `20/20` by `make audit`; machine-readable in [results/scoreboard.csv](results/scoreboard.csv)) and is formally proved equivalent to its baseline via Stock ABC `cec -n` or transitive `c4`-first AIMD GIA `&cec`.
 
@@ -76,18 +98,18 @@ Every netlist in `results/certified_records/` matches its exact Stock Berkeley A
 
 ### Size Tracks (8 `#1` Tracks — All `Stock ABC cec -n` / `&cec PASS`)
 
-| Track | Pre-Freefall Base | `v6.0` (`PR #156`) | **`v6.2` Certified** | `Δ vs v6.0` | `Δ vs Base` | Verified File |
+| Track | Pre-Freefall Base | `v6.0` (`PR #156`) | **Latest Certified** | `Δ vs v6.0` | `Δ vs Base` | Verified File |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`sixteen_size`** | 10,589 | 9,930 / 197L | **9,925 / 199L** | **−5** | **−664** | `sixteen_size_9925lut_199lev.blif` |
 | **`twenty_size`** | 10,248 | 9,624 / 175L | **9,623 / 175L** | **−1** | **−625** | `twenty_size_9623lut_175lev.blif` |
 | **`twentythree_size`** | 10,232 | 9,639 / 169L | **9,638 / 169L** | **−1** | **−594** | `twentythree_size_9638lut_169lev.blif` |
 | **`voter_size`** | 980 / 10L | 936 / 28L | **936 / 27L** | **−1L tiebreak** | **−44** | `voter_size_936lut_27lev.blif` |
-| **`multiplier_size`** | 3,055 | 3,021 / 124L | **3,014 / 124L** | **−7** | **−41** | `multiplier_size_3014lut_124lev.blif` |
-| **`square_size`** | 1,790 | 1,755 / 103L | **1,753 / 114L** | **−2** | **−37** | `square_size_1753lut_114lev.blif` |
-| **`mem_ctrl_size`** | 1,545 (`#155`: 1,531) | 1,545 / 18L | **1,530 / 22L** | **−15 (`−1` vs `#155`)** | **−15** | `mem_ctrl_size_1530lut_22lev.blif` |
+| **`multiplier_size`** | 3,055 | 3,021 / 124L | **3,012 / 124L** *(PR #159)* | **−9 (`−2` vs `#157`)** | **−43** | `multiplier_size_3012lut_124lev.blif` |
+| **`square_size`** | 1,790 | 1,755 / 103L | **1,747 / 101L** *(PR #159)* | **−8 (`−6, −13L` vs `#157`)** | **−43** | `square_size_1747lut_101lev.blif` |
+| **`mem_ctrl_size`** | 1,545 (`#158`: 1,530/20L) | 1,545 / 18L | **1,530 / 19L** *(PR #159)* | **−15 (`−1L, −159e` vs `#158`)** | **−15** | `mem_ctrl_size_1530lut_19lev.blif` |
 | **`hyp_size`** | 21,750 | 21,657 / 8,259L | **21,657 / 8,259L** | 0 | **−93** | `hyp_size_21657lut_8259lev.blif` |
-| **Size Subtotal (8)** | — | — | — | **−31 (`−17` vs `#155/#156`)** | **−2,113** | — |
-| **GRAND TOTAL (20 `#1`s)** | — | — | — | **−33 (`−1L`) vs `#155/#156`** | **−27,954** | **11 tracks improved in `v6.1`/`v6.2`!** |
+| **Size Subtotal (8)** | — | — | — | **−39 (`−8, −14L` vs `#157/#158`)** | **−2,121** | — |
+| **GRAND TOTAL (20 `#1`s)** | — | — | — | **−41 vs `#155/#156` (`−8, −14L` vs `#157/#158`)** | **−27,962** | **3 records improved in `PR #159`** |
 
 ---
 
@@ -100,7 +122,16 @@ Every netlist in `results/certified_records/` matches its exact Stock Berkeley A
 
 ---
 
-## 5. Highlights in `v6.0` – `v6.2`
+## 5. Engine Highlights
+
+### New Native C11/C++20 Rewrite & Algebraic Widgets (`PR #159`)
+
+- **Unified `O(N)` Local Rewriter (`tool/src/move35_36_unified_c11.c`):** Single-binary fixed-point C11 engine combining 10 zero-SAT rewrite rules (`Move 35D0/35A–D`, `Move 36A–D`, and zero-SAT `35B_P_EXACT` 1-/2-level local tautology patched CFDC with odd-cycle pruning and dynamic `KeySet` rehashing).
+- **Catalyzed XAG-CFDC & Joint Algebraic Divisor Rewriter (`tool/src/move37_catalyzed_xag_c11.c`, `--profile move37`):** Windowed C11 rewriter (`I <= 12`) targeting post-Move-35 plateaus via linear-kernel XOR catalysis, `fo >= 2` LUT-wall XAG peeling, Ashenhurst-Curtis shared-bound-set catalysts, and Shannon/Davio arrival breaking, with exhaustive `2^I` verification before commit.
+- **XOR-Preserving XAG/DAG-to-LUT-6 Mapper (`tool/src/xag_lut6_mapper_c11.c`):** Direct BLIF-to-LUT-6 cut mapper that avoids `strash` XOR2 expansion, exploring Huffman XOR trees and cross-layer global Paar linear CSE followed by `K=6` priority-cut DP and compaction.
+- **Boolean ZH / Z/8Z Phase-Gadget Cancellation & Spectral Window Scorer (`tool/src/zh_phase_cancel_c11.cpp`, `tool/src/tension_heatmap_c11.c`, `--profile zh-phase`):** Multithreaded `O(N)` FWHT (`S_walsh_pg`) + 64-bit Witsenhausen cut-entropy (`E_cut_64b`) window scorer paired with C++20 local SDC/ODC phase-gadget annihilation and gflow / bipartite Ashenhurst-Curtis / parity-peel LUT-6 re-extraction.
+- **Exact 6-Input NPN Canonicalizer & Cofactor-Unateness Radix-3 Rewriter (`tool/src/npn_unate_decompiler_c11.c`):** Exact 6-input NPN canonicalization, polarity-invariant cofactor-unateness ripple-carry/comparator chain recovery, and optional `(G_i, P_i)` Radix-3 / Radix-3-BK logarithmic-depth prefix-tree rewriting.
+- **Zero-Regression Cross-Stacking Driver (`tool/stack_driver.py`, `--profile stack | algebraic | full`):** Orchestrates the new C11/C++20 widgets alongside Stock ABC, Moves 31–34, E-Graph, `GNN v10`, and CMSA with parallel dual-arm execution (`--full`) and strict Stock ABC `cec -n` gating (delivering `PR #159`: `mem_ctrl_size 1,530/19L`, `square_size 1,747/101L`, `multiplier_size 3,012/124L`).
 
 ### Choice-Graph & CP-SAT Merging Suite (`v6.1` / `v6.2`)
 
