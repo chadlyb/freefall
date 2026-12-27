@@ -67,6 +67,7 @@ python3 tool/freefall.py --in giant.blif   --out opt.blif --mode depth --profile
 | **`merge`** | Combining 2+ equivalent BLIF variants into one smaller netlist | Semantic `&fraig` equivalence-class choice-graph merger with exact OR-Tools CP-SAT cover extraction (`--extra v1.blif v2.blif`) | `ortools` |
 | **`cmsa`** | Depth-constrained and size fusion via adaptive choice archive | Closed-loop Construct-Merge-Solve-Adapt (`cmsa_depth_fusion.py`) with exact `[a_min, r_max]` timing domain collapse and choice aging | `ortools` |
 | **`lns`** | Medium-to-large circuits (`3.8k–15k+` LUTs) | Convex hot-window hierarchical `&fraig` + CP-SAT Large Neighborhood Search (`window_cpsat_lns.py`) | `ortools` |
+| **`slice`** | Deep arithmetic & tight depth-constrained circuits | Timing-constrained generalized convex slicer (`convex_slicer.py`) with `level`/`dfs`/`critical` slices, Stock ABC `read_blif -n` arrival/required propagation, and boundary-pinned LUT + AIG-cut CP-SAT | `ortools` |
 | **`aig-merge`** | Synthesizing hybrid LUT-6 cuts across multiple equivalent variants | AIG choice-graph cross-variant `K=6` cut enumeration + warm-start CP-SAT extraction (`aig_choice_k6_cpsat.py`) | `ortools` |
 | **`giant`** | Very large netlists (`50k–6M+` LUTs) | Backward-first convex hot-window surgery (`hot_window_surgery.py`) scaling linearly to multi-million-LUT circuits | None |
 

@@ -16,6 +16,7 @@ Profiles:
   - full      : Zero-Regression Dual-Arm C11 Stack (stack + algebraic + Move 37)
   - move37    : Standalone Native C11 Move 37 (Catalyzed XAG-CFDC + Joint Algebraic Divisor)
   - zh-phase  : Native C11/C++ Spectral Window Scorer + Boolean ZH / Z/8Z Phase-Gadget Cancellation
+  - slice     : Timing-Constrained Generalized Convex Slicer (level/dfs/critical + read_blif -n + Dual CP-SAT)
 
 Examples:
   python3 tool/freefall.py --in circuit.blif --out opt.blif --mode size --profile drain --verify
@@ -79,7 +80,7 @@ def main():
     ap.add_argument("--mode", choices=["size", "depth"], default="size", help="Optimization objective")
     ap.add_argument(
         "--profile",
-        choices=["drain", "wave", "giant", "egraph", "merge", "cmsa", "lns", "aig-merge", "stack", "algebraic", "full", "move37", "zh-phase"],
+        choices=["drain", "wave", "giant", "egraph", "merge", "cmsa", "lns", "aig-merge", "stack", "algebraic", "full", "move37", "zh-phase", "slice"],
         default="drain",
     )
     ap.add_argument("--workers", type=int, default=4, help="Parallel worker threads")
@@ -96,7 +97,13 @@ def main():
     ap.add_argument("--extra", nargs="*", default=[], help="Extra equivalent BLIF variants (merge/cmsa/aig-merge)")
     ap.add_argument("--merge-time", type=int, default=90, help="CP-SAT time budget in seconds (merge/cmsa/lns/aig-merge)")
     ap.add_argument("--no-cmsa", action="store_true", help="Skip CMSA choice fusion stage (stack/algebraic/full)")
-    ap.add_argument("--json-out", default=None, help="Optional JSON telemetry output path (stack/algebraic/full/move37)")
+    ap.add_argument("--json-out", default=None, help="Optional JSON telemetry output path (stack/algebraic/full/move37/slice)")
+    ap.add_argument("--slice-order", choices=["level", "dfs", "critical", "all"], default="all", help="Topological slice order (slice profile)")
+    ap.add_argument("--slice-sizes", default="80,160,280", help="Comma-separated convex slice sizes (slice profile)")
+    ap.add_argument("--slice-overlap", type=float, default=0.5, help="Sliding window overlap fraction (slice profile)")
+    ap.add_argument("--effort", choices=["fast", "normal", "deep"], default="normal", help="Search effort level (slice profile)")
+    ap.add_argument("--try-depth-drop", action="store_true", help="Attempt full_lev - 1 target in depth mode (slice profile)")
+    ap.add_argument("--time-budget", type=float, default=1800.0, help="Wall-clock budget in seconds (slice profile)")
     ap.add_argument("--verify", action="store_true", help="Verify output equivalence with Stock ABC cec -n")
     args = ap.parse_args()
 
@@ -162,6 +169,23 @@ def main():
         ]
         if args.extra:
             cmd += ["--extra"] + list(args.extra)
+        subprocess.run(cmd, check=True)
+    elif args.profile == "slice":
+        cpsat_t = min(float(args.merge_time), 20.0) if args.merge_time == 90 else float(args.merge_time)
+        cmd = [
+            sys.executable, "-u", os.path.join(TOOL_DIR, "convex_slicer.py"),
+            "--in", args.inp, "--out", args.outp, "--mode", args.mode,
+            "--order", args.slice_order, "--slice-sizes", args.slice_sizes,
+            "--overlap", str(args.slice_overlap), "--passes", str(max(1, args.passes)),
+            "--workers", str(args.workers), "--cpsat-time", str(cpsat_t),
+            "--effort", args.effort, "--time-budget", str(args.time_budget),
+        ]
+        if args.try_depth_drop:
+            cmd.append("--try-depth-drop")
+        if args.extra:
+            cmd += ["--extra-blif"] + list(args.extra)
+        if args.json_out:
+            cmd += ["--json-out", args.json_out]
         subprocess.run(cmd, check=True)
     elif args.profile in ("stack", "algebraic", "full"):
         cmd = [
